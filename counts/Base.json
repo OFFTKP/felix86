@@ -11076,7 +11076,7 @@
         "disassembly": "imul dx"
     },
     "f7ea": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "ADDIW           ra, rdx, 0x0(0)",
             "ADDIW           t2, rax, 0x0(0)",
@@ -11086,8 +11086,7 @@
             "XOR             of, cf, t1",
             "SLTU            of, zero, of",
             "ADDI            cf, of, 0x0(0)",
-            "SRLI            t1, t1, 0x20(32)",
-            "ADD.UW          rdx, t1, zero"
+            "SRLI            rdx, t1, 0x20(32)"
         ],
         "disassembly": "imul edx"
     },
@@ -11144,7 +11143,7 @@
         "disassembly": "imul [rdi]"
     },
     "f72f": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "LW              ra, rdi, 0x0(0)",
             "ADDIW           t2, rax, 0x0(0)",
@@ -11154,20 +11153,18 @@
             "XOR             of, cf, t1",
             "SLTU            of, zero, of",
             "ADDI            cf, of, 0x0(0)",
-            "SRLI            t1, t1, 0x20(32)",
-            "ADD.UW          rdx, t1, zero"
+            "SRLI            rdx, t1, 0x20(32)"
         ],
         "disassembly": "imul [rdi]"
     },
     "48f72f": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "LD              ra, rdi, 0x0(0)",
-            "MULH            t1, rax, ra",
+            "MULH            rdx, rax, ra",
             "MUL             rax, rax, ra",
-            "ADDI            rdx, t1, 0x0(0)",
             "SRAI            cf, rax, 0x3f(63)",
-            "XOR             of, cf, t1",
+            "XOR             of, cf, rdx",
             "SLTU            of, zero, of",
             "ADDI            cf, of, 0x0(0)"
         ],
@@ -11227,16 +11224,15 @@
         "disassembly": "mul dx"
     },
     "f7e2": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "ADD.UW          ra, rdx, zero",
             "ADD.UW          t2, rax, zero",
             "MUL             t1, t2, ra",
             "ADD.UW          rax, t1, zero",
-            "SRLI            t1, t1, 0x20(32)",
-            "SLTU            cf, zero, t1",
-            "ADDI            of, cf, 0x0(0)",
-            "ADD.UW          rdx, t1, zero"
+            "SRLI            rdx, t1, 0x20(32)",
+            "SLTU            cf, zero, rdx",
+            "ADDI            of, cf, 0x0(0)"
         ],
         "disassembly": "mul edx"
     },
@@ -11288,27 +11284,25 @@
         "disassembly": "mul [rdi]"
     },
     "f727": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "LWU             ra, rdi, 0x0(0)",
             "ADD.UW          t2, rax, zero",
             "MUL             t1, t2, ra",
             "ADD.UW          rax, t1, zero",
-            "SRLI            t1, t1, 0x20(32)",
-            "SLTU            cf, zero, t1",
-            "ADDI            of, cf, 0x0(0)",
-            "ADD.UW          rdx, t1, zero"
+            "SRLI            rdx, t1, 0x20(32)",
+            "SLTU            cf, zero, rdx",
+            "ADDI            of, cf, 0x0(0)"
         ],
         "disassembly": "mul [rdi]"
     },
     "48f727": {
-        "instruction_count": 6,
+        "instruction_count": 5,
         "expected_asm": [
             "LD              ra, rdi, 0x0(0)",
-            "MULHU           t1, rax, ra",
+            "MULHU           rdx, rax, ra",
             "MUL             rax, rax, ra",
-            "ADDI            rdx, t1, 0x0(0)",
-            "SLTU            cf, zero, t1",
+            "SLTU            cf, zero, rdx",
             "ADDI            of, cf, 0x0(0)"
         ],
         "disassembly": "mul [rdi]"
@@ -14990,10 +14984,10 @@
             "OR              ra, ra, cf",
             "ORI             ra, ra, 0x2(2)",
             "ORI             ra, ra, 0x200(512)",
-            "LBU             t1, state, 0x768(1896)",
+            "LBU             t1, state, 0x770(1904)",
             "SLLI            t1, t1, 0x15(21)",
             "OR              ra, ra, t1",
-            "LBU             t1, state, 0x769(1897)",
+            "LBU             t1, state, 0x771(1905)",
             "SLLI            t1, t1, 0x12(18)",
             "OR              ra, ra, t1",
             "LBU             t1, state, 0x2df(735)",
@@ -15031,10 +15025,10 @@
             "ANDI            of, of, 0x1(1)",
             "SRLI            t1, ra, 0x15(21)",
             "ANDI            t1, t1, 0x1(1)",
-            "SB              t1, state, 0x768(1896)",
+            "SB              t1, state, 0x770(1904)",
             "SRLI            t1, ra, 0x12(18)",
             "ANDI            t1, t1, 0x1(1)",
-            "SB              t1, state, 0x769(1897)",
+            "SB              t1, state, 0x771(1905)",
             "SRLI            t1, ra, 0x10(16)",
             "ANDI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2e0(736)",
@@ -17601,7 +17595,7 @@
             "LWU             t3, ra, 0x0(0)",
             "SW              t1, ra, 0x0(0)",
             "FENCE          ",
-            "ADDI            t4, state, 0x770(1904)",
+            "ADDI            t4, state, 0x780(1920)",
             "ADDIW           t2, zero, 0x1(1)",
             "AMOADD.D        zero, t4, t2, aq, rl",
             "ADD.UW          rbx, t3, zero"
@@ -17621,7 +17615,7 @@
             "LD              t2, ra, 0x0(0)",
             "SD              rbx, ra, 0x0(0)",
             "FENCE          ",
-            "ADDI            t3, state, 0x770(1904)",
+            "ADDI            t3, state, 0x780(1920)",
             "ADDIW           t1, zero, 0x1(1)",
             "AMOADD.D        zero, t3, t1, aq, rl",
             "ADDI            rbx, t2, 0x0(0)"

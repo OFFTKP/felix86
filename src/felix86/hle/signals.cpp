@@ -987,6 +987,7 @@ static void restore_sigcontext_32(ThreadState* state, x86_sigcontext_32* ctx) {
 }
 
 void Signals::sigreturn(ThreadState* state, bool rt) {
+    state->sigreturned = true;
     u64 rsp = state->GetGpr(X86_REF_RSP);
 
     if (state->ctx.Mode32()) {
@@ -1272,12 +1273,10 @@ static void defer_signal(ThreadState* state, int sig, siginfo_t* info, void* ctx
     // Asynchronous signal, defer
     // If we were in a safepoint, the signal would've been handled
     ASSERT(sig >= 1 && sig <= 64);
+    u64 full = -1ull;
+    ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &full, nullptr, sizeof(u64)) == 0);
     int index = sig - 1;
     u64 pc = get_pc(ctx);
-    bool signal_masked = state->signal_mask.__val[0] & (1ull << index);
-    if (!signal_masked && state->recompiler->isInInterruptibleSyscall(pc)) {
-        set_pc(ctx, (u64)state->recompiler->getInterruptibleSyscallEintrAddress());
-    }
 
     state->deferred_signals |= 1ull << index;
     if (index <= 30) {
@@ -1314,11 +1313,17 @@ static void defer_signal(ThreadState* state, int sig, siginfo_t* info, void* ctx
     // Make our safepoints fault
     u64 effective_deferred_signals = state->deferred_signals & ~state->signal_mask.__val[0];
     if (effective_deferred_signals != 0) {
-        ASSERT(::mprotect(state->getDeferredFaultPage(), 4096, PROT_NONE) == 0);
+        state->ArmSafepoint();
     }
-    state->effective_deferred_signals = effective_deferred_signals;
+    state->effective_deferred_signals |= effective_deferred_signals;
+    if (state->recompiler->isInInterruptibleSyscall(pc) &&
+        // If there's no effective deferred signals then continue with the syscall
+        state->effective_deferred_signals != 0) {
+        set_pc(ctx, (u64)state->recompiler->getInterruptibleSyscallEintrAddress());
+    }
     SIGLOG("Deferring signal %s (%d) during RIP=%lx", sigdescr_np(sig), sig, state->GetRip());
 }
+
 static bool handle_scan_ahead_fault(ThreadState* current_state, siginfo_t* info, ucontext_t* context, u64 pc) {
     if (!current_state->in_scan_ahead) {
         return false;
@@ -1344,16 +1349,9 @@ static bool handle_scan_ahead_fault(ThreadState* current_state, siginfo_t* info,
 }
 
 static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, ucontext_t* context, u64 pc) {
-    // First we need to check if we are a safepoint
-    // Safepoint instructions perform LD(x0, -8, Allocations::threadStatePointer())
-    u32 expected_instruction;
-    {
-        Assembler tas((u8*)&expected_instruction, sizeof(u32));
-        tas.LD(x0, -8, Allocations::threadStatePointer());
-    }
-
-    u32 current_instruction = *(u32*)pc;
-    if (current_instruction != expected_instruction) {
+    // We used to check if the faulting instruction is the safepoint instruction, but that can get patched away
+    // if the block is invalidated, so check if we are at the deferred fault page address instead
+    if (info->si_addr != (u8*)current_state - 8) {
         // Not in a safepoint, don't handle signal now
         // Return. If no host signal handler picks up this signal, then it will be deferred
         return false;
@@ -1362,13 +1360,6 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
     if (!current_state->recompiler->isInJitCode(pc)) {
         // Not in JIT code, rare but possible
         SIGLOG("Not in jit code");
-        return false;
-    }
-
-    if (info->si_addr != (u8*)current_state - 8) {
-        // Sanity check. An LD(x0, -8, Allocations::threadStatePointer()) that is inside
-        // the JIT code will always be a safe point but we can never have enough checks
-        WARN("Faulting address expected to be safepoint page but it's not?");
         return false;
     }
 
@@ -1423,6 +1414,11 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
         }
         current_state->deferred_realtime_info[sig - 31] = node->next;
         ASSERT(munmap(node, 4096) == 0);
+    }
+
+    // Restore safepoint as there's no signals
+    if (current_state->effective_deferred_signals == 0) {
+        current_state->DisarmSafepoint();
     }
 
     // Safe to restore our mask now
@@ -1497,8 +1493,11 @@ static bool handle_smc(ThreadState* current_state, siginfo_t* info, ucontext_t* 
     SMCLOG("Handling SMC on %lx during PC: %lx and RIP of block: %lx", (u64)info->si_addr, pc, rip);
 #endif
     u64 write_address = (u64)info->si_addr & ~0xFFFull;
-    g_mapper->mark_rw(write_address, 0x1000);
-    Recompiler::invalidateRangeGlobal(write_address, write_address + 1, "self-modifying code", InvalidationKind::Modify);
+    {
+        auto smc_guard = g_mapper->lock_smc();
+        Recompiler::invalidateRangeGlobal(write_address, write_address + 1, "self-modifying code", InvalidationKind::Modify);
+        g_mapper->mark_rw(write_address, 0x1000);
+    }
     FELIX86_PROFILE_INSTANT_INCREMENT(current_state->thread_stats, AccumulatedSMCCount, 1);
     return true;
 }
@@ -1581,6 +1580,10 @@ static bool handle_wild_sigsegv(ThreadState* current_state, siginfo_t* info, uco
         // TODO: we already have a path for default behavior terminating signals, but it only happens
         // on signals that are in jit code. Fix and replace this entire branch with return false
         if (in_jit_code) {
+            return false;
+        }
+
+        if (info->si_code <= 0) {
             return false;
         }
 
@@ -1987,9 +1990,9 @@ int Signals::sigprocmask(ThreadState* state, int how, sigset_t* set, sigset_t* o
         // Otherwise, make it read/write
         state->effective_deferred_signals = state->deferred_signals & ~state->signal_mask.__val[0];
         if (state->effective_deferred_signals != 0) {
-            ASSERT(mprotect(state->getDeferredFaultPage(), 4096, PROT_NONE) == 0);
+            state->ArmSafepoint();
         } else {
-            ASSERT(mprotect(state->getDeferredFaultPage(), 4096, PROT_READ | PROT_WRITE) == 0);
+            state->DisarmSafepoint();
         }
 
         // Finally, set our new host mask

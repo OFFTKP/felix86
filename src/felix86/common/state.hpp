@@ -2,6 +2,7 @@
 
 #include <array>
 #include <csetjmp>
+#include <sys/mman.h>
 #include "biscuit/isa.hpp"
 #include "felix86/common/global.hpp"
 #include "felix86/common/log.hpp"
@@ -171,6 +172,7 @@ struct SignalHandlerTable;
     X(felix86_x87_FXAM)                                                                                                                              \
     X(felix86_exit_dispatcher)                                                                                                                       \
     X(felix86_load_far_pointer)                                                                                                                      \
+    X(felix86_load_segment)                                                                                                                          \
     X(felix86_lsl)
 
 struct UserContext {
@@ -287,6 +289,7 @@ struct ThreadState {
                       // check presence of cpuid... on x86-64 processors... lol...
     bool ac_bit{};    // this is checked by Java to see if it's i386 or not
     bool pending_cache_clear{};
+    bool sigreturned{};
     SingleStepMode single_step_mode = SingleStepMode::None;
 
     u32 robust_list{};
@@ -333,6 +336,14 @@ struct ThreadState {
     FEXCore::SHMStats::ThreadStats* thread_stats = nullptr;
 
     void* reservation_base = nullptr;
+
+    void ArmSafepoint() {
+        ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_NONE) == 0);
+    }
+
+    void DisarmSafepoint() {
+        ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_READ | PROT_WRITE) == 0);
+    }
 
     u64 GetGpr(x86_ref_e ref) const {
         if (ref < X86_REF_RAX || ref > X86_REF_R15) {

@@ -1,4 +1,5 @@
 #include <cmath>
+#include <cstdint>
 #include <Zydis/Zydis.h>
 #include "Zydis/DecoderTypes.h"
 #include "Zydis/SharedTypes.h"
@@ -13,6 +14,7 @@
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
+#include "felix86/common/x86_ref.hpp"
 #include "felix86/hle/seccomp.hpp"
 #include "felix86/hle/thunks.hpp"
 #include "felix86/v2/handlers.hpp"
@@ -43,16 +45,21 @@ void felix86_cpuid(ThreadState* state);
 
 #define HAS_REP (instruction.attributes & (ZYDIS_ATTRIB_HAS_REP | ZYDIS_ATTRIB_HAS_REPZ | ZYDIS_ATTRIB_HAS_REPNZ))
 
+static void EmitUD(Recompiler& rec, Assembler& as);
+
 static void UnimplementedHandler(Recompiler& rec, biscuit::Assembler& as, const CompileState& state) {
     const u64 rip = state.rip;
     const ZydisDecodedInstruction& instruction = *state.instruction;
     ZydisDisassembledInstruction disassembled;
     auto mode = MODE32 ? ZYDIS_MACHINE_MODE_LONG_COMPAT_32 : ZYDIS_MACHINE_MODE_LONG_64;
     if (ZYAN_SUCCESS(ZydisDisassembleIntel(mode, rip, (u8*)rip, 15, &disassembled))) {
-        ERROR("Unhandled instruction %s (%02x)", disassembled.text, (int)instruction.opcode);
+        IMPORTANT("Unhandled instruction %s (%02x) at %016lx", disassembled.text, (int)instruction.opcode, rip);
     } else {
-        ERROR("Unhandled instruction %s (%02x)", ZydisMnemonicGetString(instruction.mnemonic), (int)instruction.opcode);
+        IMPORTANT("Unhandled instruction %s (%02x) at %016lx", ZydisMnemonicGetString(instruction.mnemonic), (int)instruction.opcode, rip);
     }
+
+    EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 #define X(name) HandlerPtr Handlers::ptr_##name = UnimplementedHandler;
@@ -105,7 +112,6 @@ static void EmitUD(Recompiler& rec, Assembler& as) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 static void EmitGP(Assembler& as) {
@@ -163,6 +169,73 @@ static void JCC(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction
 
     rec.jumpAndLinkConditional(cond, lhs, rhs, address_true, address_false);
     rec.stopCompiling();
+}
+
+const uint64_t f64_int32_max = 0x41E0000000000000;
+const uint64_t f64_int64_max = 0x43E0000000000000;
+const uint64_t f32_int32_max = 0x4F000000;
+const uint64_t f32_int64_max = 0x5F000000;
+
+static void CVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::GPR dst, x86_size_e src_size, biscuit::FPR src) {
+    ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
+    ASSERT(dst_size == X86_SIZE_DWORD || dst_size == X86_SIZE_QWORD);
+
+    Label no_indefinite;
+    biscuit::FPR cmp_max_int = rec.scratchFPR();
+    biscuit::GPR tmp_int = rec.scratch();
+
+    uint64_t intmax = dst_size == X86_SIZE_DWORD ? (src_size == X86_SIZE_DWORD ? f32_int32_max : f64_int32_max)
+                                                 : (src_size == X86_SIZE_DWORD ? f32_int64_max : f64_int64_max);
+    uint64_t indefinite = dst_size == X86_SIZE_DWORD ? (uint64_t)1 << 31 : (uint64_t)1 << 63;
+
+    as.LI(tmp_int, intmax);
+    if (src_size == X86_SIZE_DWORD) {
+        as.FMV_W_X(cmp_max_int, tmp_int);
+        as.FLT_S(tmp_int, src, cmp_max_int);
+    } else {
+        as.FMV_D_X(cmp_max_int, tmp_int);
+        as.FLT_D(tmp_int, src, cmp_max_int);
+    }
+    as.BNEZ(tmp_int, &no_indefinite);
+    as.LI(dst, indefinite);
+    as.Bind(&no_indefinite);
+}
+
+static void VCVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::Vec dst, x86_size_e src_size, biscuit::Vec src,
+                                 int element_count) {
+    ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
+    ASSERT(dst_size == X86_SIZE_DWORD || dst_size == X86_SIZE_QWORD);
+
+    biscuit::GPR mask = rec.scratch();
+    biscuit::GPR indefinite_r = rec.scratch();
+    biscuit::GPR largest_int = rec.scratch();
+    biscuit::FPR largest_int_f = rec.scratchFPR();
+    biscuit::Vec class_bits = rec.scratchVec();
+    biscuit::Vec bigger_bits = rec.scratchVec();
+
+    uint64_t intmax = dst_size == X86_SIZE_DWORD ? (src_size == X86_SIZE_DWORD ? f32_int32_max : f64_int32_max)
+                                                 : (src_size == X86_SIZE_DWORD ? f32_int64_max : f64_int64_max);
+    uint64_t indefinite = dst_size == X86_SIZE_DWORD ? (uint64_t)1 << 31 : (uint64_t)1 << 63;
+
+    as.LI(indefinite_r, indefinite);
+    as.LI(largest_int, intmax);
+    as.LI(mask, 0b1110000001);
+    if (src_size == X86_SIZE_DWORD) {
+        as.FMV_W_X(largest_int_f, largest_int);
+    } else {
+        as.FMV_D_X(largest_int_f, largest_int);
+    }
+
+    rec.setVectorState(src_size == X86_SIZE_QWORD ? SEW::E64 : SEW::E32, element_count);
+    as.VFCLASS(class_bits, src);
+    as.VAND(class_bits, class_bits, mask);
+    as.VMFGE(bigger_bits, src, largest_int_f);
+    as.VMSNE(v0, class_bits, x0);
+    as.VMOR(v0, v0, bigger_bits);
+    if (dst_size == X86_SIZE_DWORD && dst_size != src_size)
+        rec.setVectorState(SEW::E32, element_count);
+    as.VMERGE(dst, dst, indefinite);
+    rec.v0Modified();
 }
 
 enum class FusedCompare {
@@ -881,7 +954,23 @@ static void SHIFT_noflags(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedI
     rec.setGPR(&operands[0], result);
 }
 
+static bool is_control_or_debug(const ZydisDecodedOperand& operand) {
+    if (operand.type != ZYDIS_OPERAND_TYPE_REGISTER) {
+        return false;
+    }
+    const ZydisRegisterClass reg_class = ZydisRegisterGetClass(operand.reg.value);
+    return reg_class == ZYDIS_REGCLASS_CONTROL || reg_class == ZYDIS_REGCLASS_DEBUG;
+}
+
 FAST_HANDLE(MOV) {
+    // Thankfully, Zydis decodes CR1, CR5–7, CR9–15, DR8–15 and LOCK forms as illegal
+    // So the rest that pass through are just #GP
+    if (is_control_or_debug(operands[0]) || is_control_or_debug(operands[1])) {
+        EmitGP(as);
+        rec.stopCompiling();
+        return;
+    }
+
     if (is_segment(operands[0])) {
         if (MODE32) {
             ASSERT(operands[0].reg.value != ZYDIS_REGISTER_CS);
@@ -2008,18 +2097,128 @@ FAST_HANDLE(AND) {
     bool src_is_reg = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER;
     bool is_reg_reg = dst_is_reg && src_is_reg;
     bool is_reg_mem = dst_is_reg && operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY;
-    if (!needs_any_flag && !needs_atomic && operands[0].size >= 32 && (src_is_imm || is_reg_reg || is_reg_mem)) {
-        biscuit::GPR dst = dst_is_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
-        if (src_is_imm && IsValidSigned12BitImm(operands[1].imm.value.s)) {
-            as.ANDI(dst, dst, operands[1].imm.value.s);
+    bool is_mem_reg = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && src_is_reg;
+    if (!needs_any_flag && !needs_atomic && is_mem_reg) {
+        biscuit::GPR dst = rec.getGPR(&operands[0]);
+        biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
+        if (rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH) {
+            biscuit::GPR shifted = rec.scratch();
+            as.SRLI(shifted, src, 8);
+            as.AND(dst, dst, shifted);
+            rec.popScratch();
         } else {
-            biscuit::GPR src = src_is_reg ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
             as.AND(dst, dst, src);
         }
-        if (dst_is_reg && operands[0].size == 32 && src_is_imm && operands[1].imm.value.u < UINT32_MAX) {
-            rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, dst); // no need to zext
+        rec.setGPR(&operands[0], dst);
+        return;
+    }
+
+    if (!needs_any_flag && !needs_atomic && (src_is_imm || is_reg_reg || is_reg_mem)) {
+        biscuit::GPR dst = dst_is_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
+        if (src_is_imm) {
+            u64 imm = operands[1].imm.value.s;
+            if (dst_is_reg) {
+                x86_size_e size = rec.zydisToSize(operands[0].reg.value);
+                switch (size) {
+                case X86_SIZE_BYTE: {
+                    imm = (imm & 0xFF) | ~0xFFull;
+                    break;
+                }
+                case X86_SIZE_BYTE_HIGH: {
+                    imm = ((imm & 0xFF) << 8) | ~0xFF00ull;
+                    break;
+                }
+                case X86_SIZE_WORD: {
+                    imm = (imm & 0xFFFF) | ~0xFFFFull;
+                    break;
+                }
+                case X86_SIZE_DWORD: {
+                    imm = (i64)(i32)imm;
+                    break;
+                }
+                case X86_SIZE_QWORD: {
+                    break;
+                }
+                default: {
+                    UNREACHABLE();
+                    break;
+                }
+                }
+                rec.andi(dst, dst, imm);
+                if (size == X86_SIZE_DWORD && (i64)imm < 0) {
+                    as.ZEXTW(dst, dst);
+                }
+                rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+            } else {
+                if (operands[0].size < 64) {
+                    u64 high = imm | (~0ull << operands[0].size);
+                    if (std::has_single_bit(~high)) {
+                        imm = high;
+                    }
+                }
+                rec.andi(dst, dst, imm);
+                rec.setGPR(&operands[0], dst);
+            }
         } else {
-            rec.setGPR(&operands[0], dst);
+            biscuit::GPR src = src_is_reg ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
+            switch (rec.zydisToSize(operands[0].reg.value)) {
+            case X86_SIZE_BYTE: {
+                bool high = src_is_reg && rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH;
+                biscuit::GPR mask = rec.scratch();
+                if (high) {
+                    // and al, bh
+                    as.SRLI(mask, src, 8);
+                    as.ORI(mask, mask, ~0xFF);
+                } else {
+                    // and al, bl
+                    as.ORI(mask, src, ~0xFF);
+                }
+                as.AND(dst, dst, mask);
+                rec.popScratch();
+                break;
+            }
+            case X86_SIZE_BYTE_HIGH: {
+                bool high = src_is_reg && rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH;
+                biscuit::GPR mask = rec.scratch();
+                if (high) {
+                    // and ah, bh
+                    as.LI(mask, ~0xFF00ull);
+                    as.OR(mask, mask, src);
+                } else {
+                    // and ah, bl
+                    as.ORI(mask, src, ~0xFF);
+                    as.RORI(mask, mask, 56);
+                }
+                as.AND(dst, dst, mask);
+                rec.popScratch();
+                break;
+            }
+            case X86_SIZE_WORD: {
+                biscuit::GPR mask = rec.scratch();
+                as.LI(mask, ~0xFFFFull);
+                as.OR(mask, mask, src);
+                as.AND(dst, dst, mask);
+                rec.popScratch();
+                break;
+            }
+            case X86_SIZE_DWORD: {
+                as.AND(dst, dst, src);
+                if (src_is_reg) {
+                    as.ZEXTW(dst, dst);
+                }
+                break;
+            }
+            case X86_SIZE_QWORD: {
+                as.AND(dst, dst, src);
+                break;
+            }
+            default: {
+                UNREACHABLE();
+                break;
+            }
+            }
+            ASSERT(dst_is_reg);
+            rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
         }
         return;
     }
@@ -2358,8 +2557,74 @@ FAST_HANDLE(INVD) {
     rec.stopCompiling();
 }
 
+FAST_HANDLE(CLTS) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(LGDT) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(LIDT) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(LLDT) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(LMSW) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(LTR) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(RDMSR) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(WRMSR) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(RDPMC) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(SWAPGS) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(XSETBV) {
+    EmitGP(as);
+    rec.stopCompiling();
+}
+
+FAST_HANDLE(SYSRET) {
+    if (MODE32) {
+        EmitUD(rec, as);
+        rec.stopCompiling();
+    } else {
+        EmitGP(as);
+        rec.stopCompiling();
+    }
+}
+
 FAST_HANDLE(FEMMS) {
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(FDISI8087_NOP) {}
@@ -2371,21 +2636,25 @@ FAST_HANDLE(FSETPM287_NOP) {}
 FAST_HANDLE(UD2) {
     WARN_ONCE("UD2 instruction being compiled?");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMCALL) {
     WARN_ONCE("VMCALL instruction being compiled");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMMCALL) {
     WARN_ONCE("VMMCALL instruction being compiled");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMFUNC) {
     WARN_ONCE("VMFUNC instruction being compiled");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(CALL) {
@@ -2755,18 +3024,27 @@ FAST_HANDLE(POP) {
     }
 
     if (is_segment(operands[0])) {
-        ASSERT_MSG(MODE32, "Popping segment not in 32-bit mode?");
         ASSERT(operands[0].reg.value != ZYDIS_REGISTER_CS);
-        biscuit::GPR src = rec.scratch();
+        if (!MODE32) {
+            IMPORTANT("Popping segment not in 32-bit mode?");
+        }
+        biscuit::GPR selector = rec.scratch();
+        biscuit::GPR loaded = rec.scratch();
         biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, rec.stackWidth());
         int imm = size_to_bytes(instruction.operand_width);
-        rec.readMemory(src, rsp, 0, X86_SIZE_WORD);
+        rec.readMemory(selector, rsp, 0, X86_SIZE_WORD);
         rec.writebackState();
         as.MV(a0, Allocations::threadStatePointer());
-        as.MV(a1, src);
+        as.MV(a1, selector);
         as.LI(a2, operands[0].reg.value);
-        rec.callPointer(offsetof(ThreadState, felix86_set_segment));
+        rec.callPointer(offsetof(ThreadState, felix86_load_segment));
+        as.MV(loaded, a0);
         rec.restoreState();
+
+        biscuit::Label done;
+        as.BNEZ(loaded, &done);
+        EmitGP(as);
+        as.Bind(&done);
         as.ADDI(rsp, rsp, imm);
         rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
     } else {
@@ -3033,6 +3311,50 @@ FAST_HANDLE(PREFETCHW) {}
 
 FAST_HANDLE(PREFETCHWT1) {}
 
+FAST_HANDLE(PREFETCH) {
+    WARN_ONCE("PREFETCH instruction compiled as a NOP");
+}
+
+FAST_HANDLE(PREFETCHIT0) {
+    WARN_ONCE("PREFETCHIT0 instruction compiled as a NOP");
+}
+
+FAST_HANDLE(PREFETCHIT1) {
+    WARN_ONCE("PREFETCHIT1 instruction compiled as a NOP");
+}
+
+FAST_HANDLE(CLDEMOTE) {
+    WARN_ONCE("CLDEMOTE instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDCL) {
+    WARN_ONCE("BNDCL instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDCN) {
+    WARN_ONCE("BNDCN instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDCU) {
+    WARN_ONCE("BNDCU instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDLDX) {
+    WARN_ONCE("BNDLDX instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDMK) {
+    WARN_ONCE("BNDMK instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDMOV) {
+    WARN_ONCE("BNDMOV instruction compiled as a NOP");
+}
+
+FAST_HANDLE(BNDSTX) {
+    WARN_ONCE("BNDSTX instruction compiled as a NOP");
+}
+
 FAST_HANDLE(FNCLEX) {
     biscuit::GPR sw = rec.scratch();
     as.LHU(sw, offsetof(ThreadState, ctx.fpu_sw), Allocations::threadStatePointer());
@@ -3143,11 +3465,13 @@ FAST_HANDLE(SHR_imm) {
 FAST_HANDLE(SAR_imm) {
     x86_size_e size = rec.getSize(&operands[0]);
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR dst = rec.getGPR(&operands[0]);
     u8 shift = rec.getImmediate(&operands[1]);
     shift &= instruction.operand_width == 64 ? 0x3F : 0x1F;
+    bool use_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && !rec.shouldEmitFlag(rip, X86_REF_CF) &&
+                   (size == X86_SIZE_QWORD || (size == X86_SIZE_DWORD && shift != 0));
+    biscuit::GPR dst = use_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
 
-    if (size == X86_SIZE_QWORD && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && !rec.shouldEmitFlag(rip, X86_REF_CF)) {
+    if (use_reg) {
         result = dst;
     }
 
@@ -4850,12 +5174,14 @@ FAST_HANDLE(IMUL) {
                 as.MV(cf, of);
             }
 
-            as.SRLI(result, result, 32);
-            rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, result);
+            biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
+            as.SRLI(rdx, result, 32);
+            rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, rdx);
             break;
         }
         case X86_SIZE_QWORD: {
-            biscuit::GPR result = rec.scratch();
+            biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
+            biscuit::GPR result = src == rdx ? rec.scratch() : rdx;
             biscuit::GPR rax = rec.getGPR(X86_REF_RAX, X86_SIZE_QWORD);
             as.MULH(result, rax, src);
             as.MUL(rax, rax, src);
@@ -4906,7 +5232,8 @@ FAST_HANDLE(IMUL) {
             break;
         }
         case X86_SIZE_DWORD: {
-            biscuit::GPR result = rec.scratch();
+            bool use_reg = !emit_flags && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER;
+            biscuit::GPR result = use_reg ? Allocations::allocatedGPR(Recompiler::zydisToRef(operands[0].reg.value)) : rec.scratch();
             if (emit_flags) {
                 as.MUL(result, src1, src2);
             } else {
@@ -5001,21 +5328,22 @@ FAST_HANDLE(MUL) {
         src = rec.zextIfDirty32(src, X86_SIZE_DWORD);
         as.MUL(result, eax, src);
         rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, result);
-        as.SRLI(result, result, 32);
+        biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
+        as.SRLI(rdx, result, 32);
+        rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, rdx);
 
         if (rec.shouldEmitFlag(rip, X86_REF_CF) || rec.shouldEmitFlag(rip, X86_REF_OF)) {
             biscuit::GPR cf = rec.flag(X86_REF_CF);
             biscuit::GPR of = rec.flag(X86_REF_OF);
 
-            as.SNEZ(cf, result);
+            as.SNEZ(cf, rdx);
             as.MV(of, cf);
         }
-
-        rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, result);
         break;
     }
     case X86_SIZE_QWORD: {
-        biscuit::GPR result = rec.scratch();
+        biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
+        biscuit::GPR result = src == rdx ? rec.scratch() : rdx;
         biscuit::GPR rax = rec.getGPR(X86_REF_RAX, X86_SIZE_QWORD);
         as.MULHU(result, rax, src);
         as.MUL(rax, rax, src);
@@ -5396,7 +5724,9 @@ FAST_HANDLE(SYSCALL) {
 
     if (MODE32) {
         WARN("Syscall instruction compiled during 32-bit mode");
-        return EmitUD(rec, as);
+        EmitUD(rec, as);
+        rec.stopCompiling();
+        return;
     }
 
     if (Seccomp::hasFilters() && !g_config.seccomp_always_allow) {
@@ -5426,6 +5756,8 @@ FAST_HANDLE(SYSCALL) {
     // TODO: we can get this faster by returning
     biscuit::GPR temp = rec.scratch();
     biscuit::Label changed;
+    as.LBU(temp, offsetof(ThreadState, sigreturned), Allocations::threadStatePointer());
+    as.BNEZ(temp, &changed);
     as.LI(temp, rip);
     as.BNE(ripreg, temp, &changed);
     as.LHU(temp, offsetof(ThreadState, ctx.cs), Allocations::threadStatePointer());
@@ -5457,11 +5789,13 @@ FAST_HANDLE(SYSCALL) {
 FAST_HANDLE(SYSENTER) {
     WARN("SYSENTER being compiled?");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(SYSEXIT) {
     WARN("SYSEXIT being compiled?");
     EmitUD(rec, as);
+    rec.stopCompiling();
 }
 
 FAST_HANDLE(MOVZX) {
@@ -9960,33 +10294,21 @@ FAST_HANDLE(CVTSI2SS) {
 FAST_HANDLE(CVTTSS2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::FPR src_f = rec.scratchFPR();
     biscuit::GPR dst = rec.getGPR(&operands[0]);
-    biscuit::FPR temp = rec.scratchFPR();
-    biscuit::GPR tmp_int = rec.scratch();
 
+    rec.setVectorState(SEW::E32, 1);
+    as.VFMV_FS(src_f, src);
     if (gpr_size == X86_SIZE_DWORD) {
-        rec.setVectorState(SEW::E32, 1);
-        as.VFMV_FS(temp, src);
-        as.FCVT_W_S(dst, temp, RMode::RTZ);
-        as.FCLASS_S(tmp_int, temp);
-        as.ANDI(tmp_int, tmp_int, (1 << 0) | (1 << 7) | (1 << 8) | (1 << 9));
-        Label ok32;
-        as.BEQZ(tmp_int, &ok32);
-        as.LI(dst, 0x80000000);
-        as.Bind(&ok32);
+        as.FCVT_W_S(dst, src_f, RMode::RTZ);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        rec.setVectorState(SEW::E32, 1);
-        as.VFMV_FS(temp, src);
-        as.FCVT_L_S(dst, temp, RMode::RTZ);
-        as.FCLASS_S(tmp_int, temp);
-        as.ANDI(tmp_int, tmp_int, (1 << 0) | (1 << 7) | (1 << 8) | (1 << 9));
-        Label ok64;
-        as.BEQZ(tmp_int, &ok64);
-        as.LI(dst, 0x80000000);
-        as.SLLI(dst, dst, 32);
-        as.Bind(&ok64);
+        as.FCVT_L_S(dst, src_f, RMode::RTZ);
     } else {
         UNREACHABLE();
+    }
+
+    if (!g_config.unsafe_math) {
+        CVT_indefiniteCheck(rec, as, gpr_size, dst, X86_SIZE_DWORD, src_f);
     }
 
     rec.setGPR(&operands[0], dst);
@@ -9996,33 +10318,35 @@ FAST_HANDLE(CVTTSD2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
-    biscuit::FPR tmp_fp = rec.scratchFPR();
+    biscuit::FPR src_d = rec.scratchFPR();
+    biscuit::FPR cmp_max_int = rec.scratchFPR();
     biscuit::GPR tmp_int = rec.scratch();
 
+    uint64_t intmax = 0;
+
+    Label no_indefinite;
+
     rec.setVectorState(SEW::E64, 1);
-    as.VFMV_FS(tmp_fp, src);
-
+    as.VFMV_FS(src_d, src);
     if (gpr_size == X86_SIZE_DWORD) {
-        as.FCVT_W_D(dst, tmp_fp, RMode::RTZ);
-        as.FCLASS_D(tmp_int, tmp_fp);
-        as.ANDI(tmp_int, tmp_int, (1 << 0) | (1 << 7) | (1 << 8) | (1 << 9));
-        Label ok32;
-        as.BEQZ(tmp_int, &ok32);
-        as.LI(dst, 0x80000000);
-        as.Bind(&ok32);
+        intmax = 0x41E0000000000000;
+        as.FCVT_W_D(dst, src_d, RMode::RTZ);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        as.FCVT_L_D(dst, tmp_fp, RMode::RTZ);
-
-        as.FCLASS_D(tmp_int, tmp_fp);
-        as.ANDI(tmp_int, tmp_int, (1 << 0) | (1 << 7) | (1 << 8) | (1 << 9));
-        Label ok64;
-        as.BEQZ(tmp_int, &ok64);
-        as.LI(dst, 0x80000000);
-        as.SLLI(dst, dst, 32);
-        as.Bind(&ok64);
+        intmax = 0x43E0000000000000;
+        as.FCVT_L_D(dst, src_d, RMode::RTZ);
     } else {
         UNREACHABLE();
     }
+
+    as.LI(tmp_int, intmax);
+    as.FMV_D_X(cmp_max_int, tmp_int);
+    as.FLT_D(tmp_int, src_d, cmp_max_int);
+    as.BNEZ(tmp_int, &no_indefinite);
+    if (gpr_size == X86_SIZE_DWORD)
+        as.LI(dst, (uint64_t)1 << 31);
+    else
+        as.LI(dst, (uint64_t)1 << 63);
+    as.Bind(&no_indefinite);
 
     rec.setGPR(&operands[0], dst);
 }
@@ -10477,16 +10801,18 @@ FAST_HANDLE(CVTSS2SI) {
     biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::FPR temp = rec.scratchFPR();
 
+    rec.setVectorState(SEW::E32, 1);
     if (gpr_size == X86_SIZE_DWORD) {
-        rec.setVectorState(SEW::E32, 1);
         as.VFMV_FS(temp, src);
         as.FCVT_W_S(dst, temp);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        rec.setVectorState(SEW::E32, 1);
         as.VFMV_FS(temp, src);
         as.FCVT_L_S(dst, temp);
     } else {
         UNREACHABLE();
+    }
+
+    if (!g_config.unsafe_math) {
     }
 
     rec.setGPR(&operands[0], dst);
@@ -10935,6 +11261,7 @@ FAST_HANDLE(PHSUBSW) {
 FAST_HANDLE(PCLMULQDQ) {
     if (!Extensions::Zvbc) {
         EmitUD(rec, as);
+        rec.stopCompiling();
         return;
     }
 
@@ -10969,6 +11296,7 @@ FAST_HANDLE(PCLMULQDQ) {
 FAST_HANDLE(CRC32) {
     if (!Extensions::Zbc) {
         EmitUD(rec, as);
+        rec.stopCompiling();
         return;
     }
 
@@ -12661,6 +12989,7 @@ FAST_HANDLE(AESENC) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -12674,6 +13003,7 @@ FAST_HANDLE(AESENCLAST) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -12705,6 +13035,7 @@ FAST_HANDLE(AESDEC) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -12718,6 +13049,7 @@ FAST_HANDLE(AESDECLAST) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -12735,6 +13067,7 @@ FAST_HANDLE(AESIMC) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -14491,6 +14824,8 @@ FAST_HANDLE(INT) {
         // TODO: we can get this faster by returning
         biscuit::GPR temp = rec.scratch();
         biscuit::Label changed;
+        as.LBU(temp, offsetof(ThreadState, sigreturned), Allocations::threadStatePointer());
+        as.BNEZ(temp, &changed);
         as.LI(temp, rip);
         as.BNE(ripreg, temp, &changed);
         as.LHU(temp, offsetof(ThreadState, ctx.cs), Allocations::threadStatePointer());
@@ -15196,6 +15531,7 @@ FAST_HANDLE(VAESENC) {
         rec.setVec(&operands[0], result);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -15211,6 +15547,7 @@ FAST_HANDLE(VAESENCLAST) {
         rec.setVec(&operands[0], result);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -15236,6 +15573,7 @@ FAST_HANDLE(VAESDEC) {
         rec.setVec(&operands[0], srctemp);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -15251,6 +15589,7 @@ FAST_HANDLE(VAESDECLAST) {
         rec.setVec(&operands[0], result);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -15268,6 +15607,7 @@ FAST_HANDLE(VAESIMC) {
         rec.setVec(&operands[0], dst);
     } else {
         EmitUD(rec, as);
+        rec.stopCompiling();
     }
 }
 
@@ -16491,35 +16831,6 @@ FAST_HANDLE(VCVTPS2DQ) {
     rec.setVec(&operands[0], dst);
 }
 
-static void VCVTTP_indefiniteCheckVec(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec src, bool from_double, int element_count) {
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
-
-    as.LI(indefinite, (uint64_t)1 << 31);
-    as.LI(mask, 0b1110000001);
-    if (from_double) {
-        as.FCVT_D_L(largest_int_f, indefinite);
-    } else {
-        biscuit::GPR largest_int = rec.scratch();
-        as.LI(largest_int, 0x4F000000);
-        as.FMV_W_X(largest_int_f, largest_int);
-    }
-
-    rec.setVectorState(from_double ? SEW::E64 : SEW::E32, element_count);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGE(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    if (from_double)
-        rec.setVectorState(SEW::E32, element_count);
-    as.VMERGE(dst, dst, indefinite);
-    rec.v0Modified();
-}
-
 FAST_HANDLE(VCVTTPS2DQ) {
     if (!g_config.unsafe_math) {
         bool is_xmms = !instruction.raw.vex.L;
@@ -16528,7 +16839,7 @@ FAST_HANDLE(VCVTTPS2DQ) {
         biscuit::Vec src = rec.getVec(&operands[1]);
         rec.setVectorState(SEW::E32, element_count);
         as.VFCVT_RTZ_X_F(dst, src);
-        VCVTTP_indefiniteCheckVec(rec, as, dst, src, false, element_count);
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, element_count);
         rec.setVec(&operands[0], dst);
     } else {
         AVX_Operation(rec, as, instruction, operands, (FuncPtr2)&Assembler::VFCVT_RTZ_X_F, SEW::E32, 8);
@@ -16556,7 +16867,7 @@ FAST_HANDLE(VCVTTPD2DQ) {
     }
 
     if (!g_config.unsafe_math) {
-        VCVTTP_indefiniteCheckVec(rec, as, dst, src, true, is_xmms ? 2 : 4);
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, is_xmms ? 2 : 4);
     }
 
     rec.setVec(&operands[0], dst);
@@ -17194,6 +17505,7 @@ FAST_HANDLE(VPGATHERQQ) {
 FAST_HANDLE(VPCLMULQDQ) {
     if (!Extensions::Zvbc) {
         EmitUD(rec, as);
+        rec.stopCompiling();
         return;
     }
 
