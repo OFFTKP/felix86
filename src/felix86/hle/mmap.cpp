@@ -743,11 +743,66 @@ bool Mapper::check_smc_trackers(u64 address, u64 size, const std::vector<u32>& o
     return false;
 }
 
+void Mapper::count_smc_hit(PageSmcInfo& info, u32 now_ms) {
+    if (info.smc_hits == 0 || (u32)(now_ms - info.last_smc_ms) > g_config.smc_window_ms) {
+        info.smc_hits = 1;
+    } else if (info.smc_hits < g_config.smc_threshold) {
+        info.smc_hits++;
+    }
+    info.last_smc_ms = now_ms;
+}
+
+void Mapper::add_smc_hits(const std::vector<u64>& pages, u32 now_ms) {
+    if (pages.empty()) {
+        return;
+    }
+
+    lock_smc_pages();
+    for (u64 page : pages) {
+        count_smc_hit(smc_pages[page], now_ms);
+    }
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+    unlock_smc_pages();
+}
+
+void Mapper::add_smc_hit(u64 page, u32 now_ms) {
+    lock_smc_pages();
+    count_smc_hit(smc_pages[page], now_ms);
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+    unlock_smc_pages();
+}
+
+bool Mapper::is_smc_hot(u64 page, u32 now_ms) {
+    if (smc_pages_count.load(std::memory_order_acquire) == 0) {
+        return false;
+    }
+
+    lock_smc_pages();
+    auto it = smc_pages.find(page);
+    const bool found = it != smc_pages.end();
+    const PageSmcInfo info = found ? it->second : PageSmcInfo{};
+    unlock_smc_pages();
+    return found && info.smc_hits >= g_config.smc_threshold && (u32)(now_ms - info.last_smc_ms) <= g_config.smc_window_ms;
+}
+
+void Mapper::reset_smc_hits(u64 start, u64 end) {
+    if (smc_pages_count.load(std::memory_order_acquire) == 0) {
+        return;
+    }
+
+    lock_smc_pages();
+    std::erase_if(smc_pages, [&](const auto& entry) { return entry.first >= start && entry.first < end; });
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+    unlock_smc_pages();
+}
+
 void Mapper::lock_before_fork() {
     smc_lock.lock_before_fork();
+    lock_smc_pages();
 }
 
 void Mapper::unlock_after_fork() {
+    unlock_smc_pages();
     smc_lock.unlock_after_fork();
 }
 

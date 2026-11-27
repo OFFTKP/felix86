@@ -50,17 +50,7 @@ struct BlockMetadata {
     // This gives us a count of x86 instructions per block, the size of each instruction
     // and the size of the risc-v instructions used to translate it
     std::vector<TranslationSize> translation_sizes{};
-    union {
-        struct {
-            // How many times this block was recompiled. After smc_threshold it will no longer protect the page
-            // and instead emit a self-validating block
-            u64 smc_hits : 8;
-            u64 self_validating : 1;
-            u64 last_smc_ms : 32;
-            u64 unused : 23;
-        };
-        u64 raw{};
-    } misc_info{};
+    bool self_validating{};
 };
 
 struct CodeCachePointers {

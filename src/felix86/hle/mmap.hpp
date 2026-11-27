@@ -87,6 +87,14 @@ struct Mapper {
     // Returns whether any pages have been modified since last check
     bool check_smc_trackers(u64 address, u64 size, const std::vector<u32>& old);
 
+    void add_smc_hits(const std::vector<u64>& pages, u32 now_ms);
+
+    void add_smc_hit(u64 page, u32 now_ms);
+
+    bool is_smc_hot(u64 page, u32 now_ms);
+
+    void reset_smc_hits(u64 start, u64 end);
+
     void mark_ro(u64 address, u64 size);
 
     void mark_rw(u64 address, u64 size);
@@ -103,6 +111,34 @@ private:
     // We don't lock the entire compile section, we use smc_counters to check if protections have changed
     // This short lived lock ensures the block invalidation to the smc_counters bump doesn't race
     Semaphore smc_lock;
+
+    union PageSmcInfo {
+        struct {
+            // How many times this block was recompiled. After smc_threshold it will no longer protect the page
+            // and instead emit a self-validating block
+            u64 smc_hits : 8;
+            u64 last_smc_ms : 32;
+            u64 unused : 24;
+        };
+        u64 raw{};
+    };
+
+    void lock_smc_pages() {
+        while (smc_pages_locked.exchange(true, std::memory_order_acquire)) {
+            while (smc_pages_locked.load(std::memory_order_relaxed)) {
+            }
+        }
+    }
+
+    void unlock_smc_pages() {
+        smc_pages_locked.store(false, std::memory_order_release);
+    }
+
+    void count_smc_hit(PageSmcInfo& info, u32 now_ms);
+
+    std::atomic<bool> smc_pages_locked{};
+    std::atomic<u64> smc_pages_count{};
+    std::unordered_map<u64, PageSmcInfo> smc_pages{};
 
     Freelist freelist;
     std::unordered_map<u64, int> page_to_shmid{};
