@@ -193,6 +193,7 @@ struct CompileState {
     std::vector<TranslationSize> translation_sizes;
     std::vector<u16> dirty_upper_gprs;
     std::vector<u16> elidable_zext32;
+    std::vector<u16> full_gpr_writes;
     bool self_validating = false;
     bool track_smc = false;
     std::vector<u32> smc_trackers;

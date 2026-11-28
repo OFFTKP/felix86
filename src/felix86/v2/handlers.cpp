@@ -1763,7 +1763,7 @@ FAST_HANDLE(OR_reg) {
     }
 
     if (needs_zf) {
-        if (size == X86_SIZE_DWORD) {
+        if (size == X86_SIZE_DWORD && rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), X86_SIZE_DWORD)) {
             rec.updateZero(result, X86_SIZE_QWORD); // don't zero extend, it's already zero extended
         } else {
             rec.updateZero(result, size);

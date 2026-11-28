@@ -704,6 +704,12 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             compile_state.dirty_upper_gprs[compile_state.instruction_index] = compile_state.block_state.dirty_upper_gprs;
         }
 
+        // Clean any 32-bit or 64-bit GPRs this instruction writes to
+        // We do it before the instruction compiles, thus if this instruction does elideZext32
+        // the dirty bit will not be cleared which would happen if we did it after it compiled
+        // We don't clear it from the dirty_upper_gprs array, because that's the signal state that
+        // needs to keep it as dirty in case we fault in this instruction
+        compile_state.block_state.dirty_upper_gprs &= ~compile_state.full_gpr_writes[compile_state.instruction_index];
         compileInstruction(instruction, operands, rip);
 
         rip += instruction.length;
@@ -1437,13 +1443,11 @@ void Recompiler::markGPR(x86_ref_e ref, x86_size_e size, u8 known_width) {
         // For example, on mov eax, 0xFF we know that eax holds a value that fits in 8 bits,
         // so then on getGPR of al, it won't use a ZEXT.B
         facts.set(index, std::min<u8>(known_width, 32));
-        compile_state.block_state.dirty_upper_gprs &= ~(1 << index);
         break;
     }
     case X86_SIZE_QWORD: {
         // Same as above
         facts.set(index, known_width);
-        compile_state.block_state.dirty_upper_gprs &= ~(1 << index);
         break;
     }
     default: {
@@ -1475,6 +1479,7 @@ void Recompiler::markGPRJoin(x86_ref_e ref, u8 old_width) {
 void Recompiler::computeElidableZext32() {
     const size_t count = compile_state.instructions.size();
     compile_state.elidable_zext32.assign(count, 0);
+    compile_state.full_gpr_writes.assign(count, 0xFFFF);
     if (g_config.paranoid) {
         return;
     }
@@ -1525,6 +1530,7 @@ void Recompiler::computeElidableZext32() {
         }
 
         compile_state.elidable_zext32[i] = defs32 & ~upper_live;
+        compile_state.full_gpr_writes[i] = defs;
         upper_live = (upper_live & ~defs) | uses;
     }
 }
@@ -1624,6 +1630,15 @@ bool Recompiler::checkIfBreakpoint(u64 rip) {
 void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
     int i = getBreakpointIndex(rip);
     ASSERT(i != -1);
+
+    for (int ref = X86_REF_RAX; ref <= X86_REF_R15; ref++) {
+        u16 bit = 1 << (ref - X86_REF_RAX);
+        if (compile_state.block_state.dirty_upper_gprs & bit) {
+            biscuit::GPR reg = Allocations::allocatedGPR((x86_ref_e)ref);
+            as.ZEXTW(reg, reg);
+            compile_state.block_state.dirty_upper_gprs &= ~bit;
+        }
+    }
 
     writebackState();
     as.MV(a0, Allocations::threadStatePointer());
