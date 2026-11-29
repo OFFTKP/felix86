@@ -1847,9 +1847,7 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 kno
             gpr16 = scratch();
             as.ZEXTH(gpr16, reg);
         }
-        as.SRLI(dest, dest, 16);
-        as.SLLI(dest, dest, 16);
-        as.OR(dest, dest, gpr16);
+        insertLow16(dest, gpr16);
         if (known_width > 16) {
             popScratch();
         }
@@ -3431,6 +3429,29 @@ void Recompiler::ori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
         biscuit::GPR reg = scratch();
         as.LI(reg, imm);
         as.OR(dst, src, reg);
+        popScratch();
+    }
+}
+
+void Recompiler::insertLow16(biscuit::GPR dest, biscuit::GPR value16) {
+    biscuit::GPR mask = scratch();
+    as.LUI(mask, 0xFFFF0);
+    as.AND(dest, dest, mask);
+    as.OR(dest, dest, value16);
+    popScratch();
+}
+
+void Recompiler::xori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
+    if (imm == 0 && dst == src) {
+        return;
+    }
+
+    if ((i64)imm >= -2048 && (i64)imm < 2048) {
+        as.XORI(dst, src, imm);
+    } else {
+        biscuit::GPR reg = scratch();
+        as.LI(reg, imm);
+        as.XOR(dst, src, reg);
         popScratch();
     }
 }
