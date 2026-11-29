@@ -5959,11 +5959,10 @@
         "disassembly": "vpblendd xmm1, xmm2, [rdi], 0xAA"
     },
     "c4e27918ca": {
-        "instruction_count": 6,
+        "instruction_count": 5,
         "expected_asm": [
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
-            "VMV.X.S         ra, xmm2",
-            "VMV.V.X         v2, ra",
+            "VRGATHER.VI     v2, xmm2, 0x0(0), none",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
             "VMERGE.VIM      xmm1, v2, 0x0(0)"
@@ -5971,11 +5970,10 @@
         "disassembly": "vbroadcastss xmm1, xmm2"
     },
     "c4e27d18ca": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
-            "VMV.X.S         ra, xmm2",
-            "VMV.V.X         xmm1, ra"
+            "VRGATHER.VI     xmm1, xmm2, 0x0(0), none"
         ],
         "disassembly": "vbroadcastss ymm1, xmm2"
     },
@@ -6001,11 +5999,10 @@
         "disassembly": "vbroadcastss ymm1, dword ptr [rdi]"
     },
     "c4e27d19ca": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VMV.X.S         ra, xmm2",
-            "VMV.V.X         xmm1, ra"
+            "VRGATHER.VI     xmm1, xmm2, 0x0(0), none"
         ],
         "disassembly": "vbroadcastsd ymm1, xmm2"
     },

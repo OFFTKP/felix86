@@ -6115,82 +6115,22 @@ FAST_HANDLE(SUBPD) {
 }
 
 FAST_HANDLE(MINPS) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VFMIN(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E32, 4);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_W_X(temp1, x0);                        // 0.0
-    as.FSGNJN_S(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // Check where they are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMIN(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
 FAST_HANDLE(MINPD) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 2);
-        as.VFMIN(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E64, 2);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_D_X(temp1, x0);                        // 0.0
-    as.FSGNJN_D(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // They are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMIN(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
@@ -6375,82 +6315,22 @@ FAST_HANDLE(PMADDWD) {
 }
 
 FAST_HANDLE(MAXPS) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VFMAX(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E32, 4);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_W_X(temp1, x0);                        // 0.0
-    as.FSGNJN_S(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // Check where they are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMAX(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
 FAST_HANDLE(MAXPD) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 2);
-        as.VFMAX(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E64, 2);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_D_X(temp1, x0);                        // 0.0
-    as.FSGNJN_D(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // They are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMAX(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
@@ -10242,59 +10122,43 @@ FAST_HANDLE(MULSD) {
 }
 
 FAST_HANDLE(MINSS) {
-    if (g_config.unsafe_math)
-        SCALAR(rec, rip, as, instruction, operands, SEW::E32, 1, &Assembler::VFMIN);
-    else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 1);
-        as.VMFLT(v0, dst, src);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 1);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MINSD) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E64, 1, &Assembler::VFMIN);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 1);
-        as.VMFLT(v0, dst, src);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E64, 1);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MAXSS) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E32, 1, &Assembler::VFMAX);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 1);
-        as.VMFLT(v0, src, dst);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 1);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MAXSD) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E64, 1, &Assembler::VFMAX);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 1);
-        as.VMFLT(v0, src, dst);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E64, 1);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTSI2SD) {
@@ -17308,67 +17172,35 @@ static void VMINS(Recompiler& rec, Assembler& as, ZydisDecodedInstruction instru
 }
 
 FAST_HANDLE(VMAXPS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E32, 8);
-    } else {
-        VMAXP(rec, as, instruction, operands, SEW::E32, 8);
-    }
+    VMAXP(rec, as, instruction, operands, SEW::E32, 8);
 }
 
 FAST_HANDLE(VMINPS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E32, 8);
-    } else {
-        VMINP(rec, as, instruction, operands, SEW::E32, 8);
-    }
+    VMINP(rec, as, instruction, operands, SEW::E32, 8);
 }
 
 FAST_HANDLE(VMAXPD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E64, 4);
-    } else {
-        VMAXP(rec, as, instruction, operands, SEW::E64, 4);
-    }
+    VMAXP(rec, as, instruction, operands, SEW::E64, 4);
 }
 
 FAST_HANDLE(VMINPD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E64, 4);
-    } else {
-        VMINP(rec, as, instruction, operands, SEW::E64, 4);
-    }
+    VMINP(rec, as, instruction, operands, SEW::E64, 4);
 }
 
 FAST_HANDLE(VMAXSS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E32, 1);
-    } else {
-        VMAXS(rec, as, instruction, operands, SEW::E32);
-    }
+    VMAXS(rec, as, instruction, operands, SEW::E32);
 }
 
 FAST_HANDLE(VMINSS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E32, 1);
-    } else {
-        VMINS(rec, as, instruction, operands, SEW::E32);
-    }
+    VMINS(rec, as, instruction, operands, SEW::E32);
 }
 
 FAST_HANDLE(VMAXSD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E64, 1);
-    } else {
-        VMAXS(rec, as, instruction, operands, SEW::E64);
-    }
+    VMAXS(rec, as, instruction, operands, SEW::E64);
 }
 
 FAST_HANDLE(VMINSD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E64, 1);
-    } else {
-        VMINS(rec, as, instruction, operands, SEW::E64);
-    }
+    VMINS(rec, as, instruction, operands, SEW::E64);
 }
 
 FAST_HANDLE(VLDMXCSR) {
@@ -19210,9 +19042,10 @@ FAST_HANDLE(VBROADCASTSS) {
         as.VMV(dst, mem);
     } else {
         biscuit::Vec src = rec.getVec(&operands[1]);
-        biscuit::GPR temp = rec.scratch();
-        as.VMV_XS(temp, src);
-        as.VMV(dst, temp);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
     }
     rec.setVec(&operands[0], dst);
 }
@@ -19226,9 +19059,10 @@ FAST_HANDLE(VBROADCASTSD) {
         as.VMV(dst, mem);
     } else {
         biscuit::Vec src = rec.getVec(&operands[1]);
-        biscuit::GPR temp = rec.scratch();
-        as.VMV_XS(temp, src);
-        as.VMV(dst, temp);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
     }
     rec.setVec(&operands[0], dst);
 }

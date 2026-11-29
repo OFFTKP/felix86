@@ -412,132 +412,60 @@
         "disassembly": "sqrtps xmm1, [rdi]"
     },
     "0f5ddc": {
-        "instruction_count": 15,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v2, xmm3, xmm3, none",
-            "VMFNE.VV        v3, xmm4, xmm4, none",
-            "VMOR.MM         v2, v2, v3",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v4, xmm3, xmm4, none",
-            "VMFEQ.VF        v5, xmm3, ft8, none",
-            "VMFEQ.VF        v6, xmm3, ft9, none",
-            "VMOR.MM         v5, v5, v6",
-            "VMAND.MM        v4, v4, v5",
-            "VMOR.MM         vmask, v2, v4",
-            "VFMIN.VV        v3, xmm3, xmm4, none",
-            "VMERGE.VVM      v5, v3, xmm4",
-            "VMV.V.V         xmm3, v5"
+            "VMFLT.VV        vmask, xmm3, xmm4, none",
+            "VMERGE.VVM      xmm3, xmm4, xmm3"
         ],
         "disassembly": "minps xmm3, xmm4"
     },
     "0f5dd2": {
-        "instruction_count": 15,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v2, xmm2, xmm2, none",
-            "VMFNE.VV        v3, xmm2, xmm2, none",
-            "VMOR.MM         v2, v2, v3",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v4, xmm2, xmm2, none",
-            "VMFEQ.VF        v5, xmm2, ft8, none",
-            "VMFEQ.VF        v6, xmm2, ft9, none",
-            "VMOR.MM         v5, v5, v6",
-            "VMAND.MM        v4, v4, v5",
-            "VMOR.MM         vmask, v2, v4",
-            "VFMIN.VV        v3, xmm2, xmm2, none",
-            "VMERGE.VVM      v5, v3, xmm2",
-            "VMV.V.V         xmm2, v5"
+            "VMFLT.VV        vmask, xmm2, xmm2, none",
+            "VMERGE.VVM      xmm2, xmm2, xmm2"
         ],
         "disassembly": "minps xmm2, xmm2"
     },
     "0f5d0f": {
-        "instruction_count": 17,
+        "instruction_count": 5,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v3, xmm1, xmm1, none",
-            "VMFNE.VV        v4, v2, v2, none",
-            "VMOR.MM         v3, v3, v4",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v5, xmm1, v2, none",
-            "VMFEQ.VF        v6, xmm1, ft8, none",
-            "VMFEQ.VF        v7, xmm1, ft9, none",
-            "VMOR.MM         v6, v6, v7",
-            "VMAND.MM        v5, v5, v6",
-            "VMOR.MM         vmask, v3, v5",
-            "VFMIN.VV        v4, xmm1, v2, none",
-            "VMERGE.VVM      v6, v4, v2",
-            "VMV.V.V         xmm1, v6"
+            "VMFLT.VV        vmask, xmm1, v2, none",
+            "VMERGE.VVM      xmm1, v2, xmm1"
         ],
         "disassembly": "minps xmm1, [rdi]"
     },
     "0f5fdc": {
-        "instruction_count": 15,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v2, xmm3, xmm3, none",
-            "VMFNE.VV        v3, xmm4, xmm4, none",
-            "VMOR.MM         v2, v2, v3",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v4, xmm3, xmm4, none",
-            "VMFEQ.VF        v5, xmm3, ft8, none",
-            "VMFEQ.VF        v6, xmm3, ft9, none",
-            "VMOR.MM         v5, v5, v6",
-            "VMAND.MM        v4, v4, v5",
-            "VMOR.MM         vmask, v2, v4",
-            "VFMAX.VV        v3, xmm3, xmm4, none",
-            "VMERGE.VVM      v5, v3, xmm4",
-            "VMV.V.V         xmm3, v5"
+            "VMFLT.VV        vmask, xmm4, xmm3, none",
+            "VMERGE.VVM      xmm3, xmm4, xmm3"
         ],
         "disassembly": "maxps xmm3, xmm4"
     },
     "0f5fd2": {
-        "instruction_count": 15,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v2, xmm2, xmm2, none",
-            "VMFNE.VV        v3, xmm2, xmm2, none",
-            "VMOR.MM         v2, v2, v3",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v4, xmm2, xmm2, none",
-            "VMFEQ.VF        v5, xmm2, ft8, none",
-            "VMFEQ.VF        v6, xmm2, ft9, none",
-            "VMOR.MM         v5, v5, v6",
-            "VMAND.MM        v4, v4, v5",
-            "VMOR.MM         vmask, v2, v4",
-            "VFMAX.VV        v3, xmm2, xmm2, none",
-            "VMERGE.VVM      v5, v3, xmm2",
-            "VMV.V.V         xmm2, v5"
+            "VMFLT.VV        vmask, xmm2, xmm2, none",
+            "VMERGE.VVM      xmm2, xmm2, xmm2"
         ],
         "disassembly": "maxps xmm2, xmm2"
     },
     "0f5f0f": {
-        "instruction_count": 17,
+        "instruction_count": 5,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "VMFNE.VV        v3, xmm1, xmm1, none",
-            "VMFNE.VV        v4, v2, v2, none",
-            "VMOR.MM         v3, v3, v4",
-            "FMV.W.X         ft8, zero",
-            "FSGNJN.S        ft9, ft8, ft8",
-            "VMFEQ.VV        v5, xmm1, v2, none",
-            "VMFEQ.VF        v6, xmm1, ft8, none",
-            "VMFEQ.VF        v7, xmm1, ft9, none",
-            "VMOR.MM         v6, v6, v7",
-            "VMAND.MM        v5, v5, v6",
-            "VMOR.MM         vmask, v3, v5",
-            "VFMAX.VV        v4, xmm1, v2, none",
-            "VMERGE.VVM      v6, v4, v2",
-            "VMV.V.V         xmm1, v6"
+            "VMFLT.VV        vmask, v2, xmm1, none",
+            "VMERGE.VVM      xmm1, v2, xmm1"
         ],
         "disassembly": "maxps xmm1, [rdi]"
     },
