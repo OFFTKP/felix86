@@ -12533,95 +12533,343 @@ FAST_HANDLE(SHRD) {
     rec.setGPR(&operands[0], result);
 }
 
-static void PCMPXSTRX(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, pcmpxstrx type) {
-    u8 control = operands[2].imm.value.u;
-    if (type == pcmpxstrx::ImplicitIndex && (control & 0x7c) == 0x0c) {
-        // Equal ordered, used in MSVC strstr, seen in Monster Hunter World
-        bool words = control & 1;
-        SEW sew = words ? SEW::E16 : SEW::E8;
-        int lanes = words ? 8 : 16;
-        // Around 25% faster to use MF2 on K3
-        LMUL grouping = Extensions::VLEN >= 256 ? LMUL::MF2 : LMUL::M1;
-        biscuit::Label loop, loop_done, skip, done;
-        biscuit::Vec needle = rec.getVec(&operands[0]);
-        biscuit::Vec haystack = rec.getVec(&operands[1]);
-        biscuit::Vec haystack_mask = rec.scratchVec();
-        biscuit::Vec slide_haystack = rec.scratchVec();
-        biscuit::Vec broadcast_needle = rec.scratchVec();
-        biscuit::Vec haystack_null = rec.scratchVec();
-        biscuit::GPR lanes_temp = rec.scratch();
-        biscuit::GPR count = rec.scratch();
-        biscuit::GPR result = rec.scratch();
-        biscuit::GPR sub_count = rec.scratch();
-        rec.setVectorState(sew, lanes, grouping);
-        as.VMV(v0, -1);
-        as.VMSEQ(haystack_null, haystack, 0);
-        as.VMSBF(haystack_mask, haystack_null); // keep only elements before null
-        as.VMSEQ(broadcast_needle, needle, 0);
-        as.VFIRST(count, broadcast_needle);
-        as.LI(lanes_temp, lanes);
-        as.MINU(count, count, lanes_temp); // clamp if vfirst produced -1
-        if (rec.shouldEmitFlag(rip, X86_REF_SF)) {
-            biscuit::GPR sf = rec.flag(X86_REF_SF);
-            as.SLTU(sf, count, lanes_temp);
-        }
-        as.BEQZ(count, &skip);
+static void PCMPISTRI_RVV(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedOperand* operands, u8 control) {
+    enum { EqualAny = 0, Ranges = 1, EqualEach = 2, EqualOrdered = 3 };
+    const bool words = control & 1;
+    const bool is_signed = control & 2;
+    const int mode = (control >> 2) & 3;
+    const int polarity = (control >> 4) & 3;
+    const bool msb = control & 0x40;
+    const int lanes = words ? 8 : 16;
+    const SEW sew = words ? SEW::E16 : SEW::E8;
+    const SEW mask_sew = words ? SEW::E8 : SEW::E16;
+    const LMUL grouping = Extensions::VLEN >= 256 ? LMUL::MF2 : LMUL::M1;
 
-        // Check for an early out, if nothing matches with the first element of the needle
-        as.VRGATHER(broadcast_needle, needle, 0);
-        as.VMSEQ(slide_haystack, broadcast_needle, haystack);
-        as.VMAND(haystack_mask, slide_haystack, haystack_mask);
-        as.VFIRST(result, haystack_mask);
-        as.BLTZ(result, &done);
-        as.VMAND(v0, haystack_mask, haystack_mask);
+    const bool need_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
+    const bool need_zf = rec.shouldEmitFlag(rip, X86_REF_ZF);
+    const bool need_sf = rec.shouldEmitFlag(rip, X86_REF_SF);
+    const bool need_of = rec.shouldEmitFlag(rip, X86_REF_OF);
 
-        as.ADDI(count, count, -1);
-        as.BEQZ(count, &loop_done);
+    biscuit::Vec needle = rec.getVec(&operands[0]);
+    biscuit::Vec haystack = rec.getVec(&operands[1]);
+    const bool same = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].reg.value == operands[0].reg.value;
 
-        // Loop backwards, broadcast needle element, slide haystack, compare
-        // The elements are compared and masked by v0 on each iteration
-        // We do it backwards rather than forwards because mask operations treat
-        // tail elements as always agnostic which means they could be set to ones as VL shrinks.
-        as.Bind(&loop);
-        as.SUB(sub_count, lanes_temp, count);
-        as.VSETVLI(x0, sub_count, sew, grouping);
-        as.VSLIDEDOWN(slide_haystack, haystack, count);
-        as.VRGATHER(broadcast_needle, needle, count);
-        as.VMSEQ(v0, broadcast_needle, slide_haystack, VecMask::Yes);
-        as.ADDI(count, count, -1);
-        as.BNEZ(count, &loop);
-        as.Bind(&loop_done);
+    biscuit::GPR g0 = rec.scratch();
+    biscuit::GPR g1 = rec.scratch();
+    biscuit::GPR g2 = rec.scratch();
+    biscuit::GPR g3 = rec.scratch();
+    biscuit::GPR g4 = rec.scratch();
+    biscuit::GPR g5 = rec.scratch();
+    biscuit::GPR ecx = rec.scratch();
+    biscuit::Vec hay_null = rec.scratchVec();
+    biscuit::Vec valid_b = rec.scratchVec();
+    biscuit::Vec r = rec.scratchVec();
+    biscuit::Vec t1v = rec.scratchVec();
+    biscuit::Vec t2v = rec.scratchVec();
+    biscuit::Vec t3v = rec.scratchVec();
+    biscuit::Label nomatch, end;
+    bool use_nomatch = false;
 
-        rec.resetVectorState();
-        rec.setVectorState(sew, lanes, grouping);
-        as.VMAND(v0, v0, haystack_mask);
-        as.Bind(&skip); // In the case needle is empty, jump here and vfirst will set result to 0 as v0 is all ones
-        as.VFIRST(result, v0);
-        as.Bind(&done);
-        as.MINU(result, result, lanes_temp); // clamp if vfirst produced -1 to what x86 expects
-        rec.v0Modified();
+    rec.setVectorState(sew, lanes, grouping);
+    as.VMSEQ(hay_null, haystack, 0);
 
-        if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
-            biscuit::GPR cf = rec.flag(X86_REF_CF);
-            as.SLTU(cf, result, lanes_temp); // if result == lanes_temp then vfirst dealt with zero
-        }
-        if (rec.shouldEmitFlag(rip, X86_REF_OF)) {
-            biscuit::GPR of = rec.flag(X86_REF_OF);
-            as.SEQZ(of, result);
-        }
-        if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
+    auto emit_zf = [&]() {
+        if (need_zf) {
             biscuit::GPR zf = rec.flag(X86_REF_ZF);
-            as.VPOPC(zf, haystack_null);
+            as.VPOPC(zf, hay_null);
             as.SNEZ(zf, zf);
         }
+    };
+
+    auto emit_sf_from = [&](biscuit::Vec needle_null) {
+        if (need_sf) {
+            biscuit::GPR sf = rec.flag(X86_REF_SF);
+            as.VPOPC(sf, needle_null);
+            as.SNEZ(sf, sf);
+        }
+    };
+
+    auto clear_af_pf = [&]() {
         if (rec.shouldEmitFlag(rip, X86_REF_AF)) {
             rec.clearFlag(X86_REF_AF);
         }
         if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
             rec.clearFlag(X86_REF_PF);
         }
+    };
 
-        rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, result, 8);
+    auto finish_from_mask = [&](biscuit::Vec result) {
+        rec.setVectorState(mask_sew, 1, grouping);
+        as.VMV_XS(g0, result);
+        if (!msb) {
+            as.BSETI(g0, g0, lanes);
+            as.CTZ(ecx, g0);
+            if (need_cf) {
+                as.SLTIU(rec.flag(X86_REF_CF), ecx, lanes);
+            }
+            if (need_of) {
+                as.SEQZ(rec.flag(X86_REF_OF), ecx);
+            }
+        } else {
+            if (words) {
+                as.ANDI(g0, g0, 0xFF);
+            } else {
+                as.ZEXTH(g0, g0);
+            }
+            if (need_cf) {
+                as.SNEZ(rec.flag(X86_REF_CF), g0);
+            }
+            if (need_of) {
+                as.ANDI(rec.flag(X86_REF_OF), g0, 1);
+            }
+            as.CLZ(ecx, g0);
+            as.XORI(ecx, ecx, 63);
+            as.LI(g1, lanes);
+            as.MINU(ecx, ecx, g1);
+        }
+    };
+
+    auto apply_polarity = [&](biscuit::Vec intres1) -> biscuit::Vec {
+        if (polarity == 1) {
+            as.VMNAND(t1v, intres1, intres1);
+            return t1v;
+        } else if (polarity == 3) {
+            as.VMXOR(t1v, intres1, valid_b);
+            return t1v;
+        }
+        return intres1;
+    };
+
+    auto emit_needle_count = [&]() {
+        as.VMSEQ(t3v, needle, 0);
+        emit_sf_from(t3v);
+        as.VFIRST(g2, t3v);
+    };
+
+    auto emit_equal_any_mask = [&]() {
+        biscuit::Label none, loop, cont;
+        emit_needle_count();
+        as.VRGATHER(t1v, needle, 0);
+        as.VRGATHER(t2v, needle, 1);
+        as.VMSEQ(r, haystack, t1v);
+        as.VMSEQ(t1v, haystack, t2v);
+        as.VMOR(r, r, t1v);
+        as.LI(g3, lanes);
+        as.MINU(g2, g2, g3);
+        as.BEQZ(g2, &none);
+        as.LI(g3, 2);
+        as.BLEU(g2, g3, &cont);
+        as.Bind(&loop);
+        as.ADDI(g2, g2, -1);
+        as.VRGATHER(t1v, needle, g2);
+        as.VMSEQ(t1v, haystack, t1v);
+        as.VMOR(r, r, t1v);
+        as.BNE(g2, g3, &loop);
+        as.J(&cont);
+        as.Bind(&none);
+        as.VMCLR(r);
+        as.Bind(&cont);
+    };
+
+    auto emit_range_pair = [&](biscuit::Vec dst) {
+        if (is_signed) {
+            as.VMSLT(dst, haystack, t1v);
+            as.VMSLE(t1v, haystack, t2v);
+        } else {
+            as.VMSLTU(dst, haystack, t1v);
+            as.VMSLEU(t1v, haystack, t2v);
+        }
+        as.VMANDNOT(dst, t1v, dst);
+    };
+
+    auto emit_ranges_mask = [&]() {
+        biscuit::Label none, loop, cont;
+        emit_needle_count();
+        as.VRGATHER(t1v, needle, 0);
+        as.VRGATHER(t2v, needle, 1);
+        emit_range_pair(r);
+        as.LI(g3, lanes);
+        as.MINU(g2, g2, g3);
+        as.LI(g3, 2);
+        as.BLTU(g2, g3, &none);
+        as.ANDI(g4, g2, -2);
+        as.BEQ(g4, g3, &cont);
+        as.Bind(&loop);
+        as.ADDI(g4, g4, -2);
+        as.ADDI(g5, g4, 1);
+        as.VRGATHER(t1v, needle, g4);
+        as.VRGATHER(t2v, needle, g5);
+        emit_range_pair(t3v);
+        as.VMOR(r, r, t3v);
+        as.BNE(g4, g3, &loop);
+        as.J(&cont);
+        as.Bind(&none);
+        as.VMCLR(r);
+        as.Bind(&cont);
+    };
+
+    if (mode == EqualEach && same) {
+        if (polarity == 3) {
+            rec.setVectorState(mask_sew, 1, grouping);
+            as.VMV_XS(g0, hay_null);
+            if (words) {
+                as.ANDI(g0, g0, 0xFF);
+            } else {
+                as.ZEXTH(g0, g0);
+            }
+            as.SNEZ(g1, g0);
+            if (!msb) {
+                as.BSETI(g2, g0, lanes);
+                as.CTZ(ecx, g2);
+                if (need_of) {
+                    as.SEQZ(rec.flag(X86_REF_OF), ecx);
+                }
+            } else {
+                as.LI(ecx, lanes);
+                as.SUB(ecx, ecx, g1);
+                if (need_of) {
+                    as.ANDI(rec.flag(X86_REF_OF), g0, 1);
+                }
+            }
+            if (need_cf) {
+                as.MV(rec.flag(X86_REF_CF), g1);
+            }
+            if (need_zf) {
+                as.MV(rec.flag(X86_REF_ZF), g1);
+            }
+            if (need_sf) {
+                as.MV(rec.flag(X86_REF_SF), g1);
+            }
+        } else {
+            bool all_ones = polarity != 1;
+            emit_zf();
+            if (need_sf) {
+                biscuit::GPR sf = rec.flag(X86_REF_SF);
+                as.VPOPC(sf, hay_null);
+                as.SNEZ(sf, sf);
+            }
+            as.LI(ecx, all_ones ? (msb ? lanes - 1 : 0) : lanes);
+            if (need_cf) {
+                as.LI(rec.flag(X86_REF_CF), all_ones ? 1 : 0);
+            }
+            if (need_of) {
+                as.LI(rec.flag(X86_REF_OF), all_ones ? 1 : 0);
+            }
+        }
+    } else if (mode == EqualEach && polarity == 1 && !msb) {
+        emit_zf();
+        as.VMSEQ(t2v, needle, 0);
+        emit_sf_from(t2v);
+        as.VMOR(t2v, t2v, hay_null);
+        as.VMSIF(t3v, t2v);
+        as.VMSNE(t1v, needle, haystack);
+        as.VMAND(t1v, t1v, t3v);
+        rec.setVectorState(mask_sew, 1, grouping);
+        as.VMV_XS(g0, t1v);
+        as.BSETI(g0, g0, lanes);
+        as.CTZ(ecx, g0);
+        if (need_cf) {
+            as.SLTIU(rec.flag(X86_REF_CF), ecx, lanes);
+        }
+        if (need_of) {
+            as.SEQZ(rec.flag(X86_REF_OF), ecx);
+        }
+    } else {
+        as.VMSBF(valid_b, hay_null);
+        biscuit::Vec intres1 = r;
+        if (mode == EqualAny) {
+            emit_equal_any_mask();
+            as.VMAND(r, r, valid_b);
+        } else if (mode == Ranges) {
+            emit_ranges_mask();
+            as.VMAND(r, r, valid_b);
+        } else if (mode == EqualEach) {
+            as.VMSEQ(t2v, needle, 0);
+            emit_sf_from(t2v);
+            as.VMSBF(t3v, t2v);
+            as.VMSEQ(r, needle, haystack);
+            as.VMAND(t2v, t3v, valid_b);
+            as.VMAND(r, r, t2v);
+            as.VMOR(t2v, t3v, valid_b);
+            if (polarity == 1) {
+                as.VMANDNOT(t1v, t2v, r);
+            } else {
+                as.VMORNOT(t1v, r, t2v);
+                if (polarity == 3) {
+                    as.VMXOR(t1v, t1v, valid_b);
+                }
+            }
+            emit_zf();
+            clear_af_pf();
+            finish_from_mask(t1v);
+            rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, ecx, 8);
+            return;
+        } else {
+            biscuit::Label empty, loop, done;
+            as.VMSEQ(t1v, needle, 0);
+            emit_sf_from(t1v);
+            as.VFIRST(g2, t1v);
+            as.LI(g3, lanes);
+            as.MINU(g2, g2, g3);
+            as.BEQZ(g2, &empty);
+            as.VRGATHER(t2v, needle, 0);
+            as.VMSEQ(r, haystack, t2v);
+            as.VMAND(r, r, valid_b);
+            as.VFIRST(g4, r);
+            if (polarity != 1 && polarity != 3) {
+                use_nomatch = true;
+                as.BLTZ(g4, &nomatch);
+            } else {
+                as.BLTZ(g4, &done);
+            }
+            as.ADDI(g2, g2, -1);
+            as.BEQZ(g2, &done);
+            as.VMSET(v0);
+            as.Bind(&loop);
+            as.SUB(g5, g3, g2);
+            as.VSETVLI(x0, g5, sew, grouping);
+            as.VSLIDEDOWN(t1v, haystack, g2);
+            as.VRGATHER(t2v, needle, g2);
+            as.VMSEQ(v0, t1v, t2v, VecMask::Yes);
+            as.ADDI(g2, g2, -1);
+            as.BNEZ(g2, &loop);
+            rec.resetVectorState();
+            rec.setVectorState(sew, lanes, grouping);
+            as.VMAND(r, r, v0);
+            rec.v0Modified();
+            as.J(&done);
+            as.Bind(&empty);
+            as.VMSET(r);
+            as.Bind(&done);
+        }
+
+        biscuit::Vec intres2 = apply_polarity(intres1);
+        emit_zf();
+        finish_from_mask(intres2);
+        if (use_nomatch) {
+            as.J(&end);
+            as.Bind(&nomatch);
+            emit_zf();
+            as.LI(ecx, lanes);
+            if (need_cf) {
+                rec.clearFlag(X86_REF_CF);
+            }
+            if (need_of) {
+                rec.clearFlag(X86_REF_OF);
+            }
+            as.Bind(&end);
+            rec.resetVectorState();
+        }
+    }
+
+    clear_af_pf();
+    rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, ecx, 8);
+}
+
+static void PCMPXSTRX(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, pcmpxstrx type) {
+    u8 control = operands[2].imm.value.u;
+    if (type == pcmpxstrx::ImplicitIndex) {
+        return PCMPISTRI_RVV(rec, rip, as, operands, control);
     } else {
         rec.writebackState();
         if (operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
