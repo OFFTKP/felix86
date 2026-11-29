@@ -138,11 +138,21 @@ static void CMOV(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstructio
         src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
     else
         src = rec.getGPR(&operands[1]);
-    biscuit::GPR result = rec.scratch();
-    if (instruction.operand_width == 64) {
-        // Write directly to dst to save a move
-        result = dst;
+    if (instruction.operand_width == 16) {
+        biscuit::GPR diff = rec.scratch();
+        as.XOR(diff, dst, src);
+        as.ZEXTH(diff, diff);
+        if (needs_invert) {
+            as.CZERO_NEZ(diff, diff, cond);
+        } else {
+            as.CZERO_EQZ(diff, diff, cond);
+        }
+        as.XOR(dst, dst, diff);
+        rec.markGPR(&operands[0]);
+        return;
     }
+    // Write directly to dst to save a move
+    biscuit::GPR result = dst;
 
     biscuit::GPR tmp1 = rec.scratch();
     biscuit::GPR tmp2 = rec.scratch();

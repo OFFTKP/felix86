@@ -436,6 +436,8 @@ int main() {
             GEN(lea(rsi, ptr[rdi + 4 * rsi + 0x40]));
             GEN(lea(rdi, ptr[rdi + 0x12345678]));
             GEN(cmovo(rcx, rbx));
+            GEN(cmovo(cx, bx));
+            GEN(cmovnp(cx, word[rdi]));
             GEN(cmovno(rcx, rbx));
             GEN(cmovb(rcx, rbx));
             GEN(cmovnb(rcx, rbx));
