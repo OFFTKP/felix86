@@ -14504,6 +14504,28 @@
         ],
         "disassembly": "cmovo rcx, rbx"
     },
+    "660f40cb": {
+        "instruction_count": 4,
+        "expected_asm": [
+            "XOR             ra, rcx, rbx",
+            "ZEXT.H          ra, ra",
+            "CZERO.EQZ       ra, ra, of",
+            "XOR             rcx, rcx, ra"
+        ],
+        "disassembly": "cmovo cx, bx"
+    },
+    "660f4b0f": {
+        "instruction_count": 6,
+        "expected_asm": [
+            "LBU             ra, state, 0x2d9(729)",
+            "LHU             t1, rdi, 0x0(0)",
+            "XOR             t2, rcx, t1",
+            "ZEXT.H          t2, t2",
+            "CZERO.NEZ       t2, t2, ra",
+            "XOR             rcx, rcx, t2"
+        ],
+        "disassembly": "cmovnp cx, [rdi]"
+    },
     "480f41cb": {
         "instruction_count": 3,
         "expected_asm": [
