@@ -339,7 +339,7 @@ struct Recompiler {
 
     bool shouldEmitFlag(u64 rip, x86_ref_e ref);
 
-    bool anyFlagNeededAfter(u64 rip);
+    bool anyFlagNeededAfter(u64 rip, ZydisAccessedFlagsMask mask = ALL_CPUFLAGS);
 
     u64 getCurrentScanEnd() {
         return compile_state.scan_end;
