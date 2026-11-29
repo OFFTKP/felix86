@@ -113,63 +113,56 @@
         "disassembly": "lock xadd [rdi], rax"
     },
     "f00827": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "SRLI            t2, rax, 0x8(8)",
             "ANDI            t2, t2, 0xff(255)",
-            "ADDI            t3, rdi, 0x0(0)",
-            "ANDI            t4, t3, 0xfffffffc(-4)",
-            "SLLI            t5, t3, 0x3(3)",
-            "ANDI            t6, t2, 0xff(255)",
-            "SLLW            t6, t6, t5",
-            "AMOOR.W         ra, t4, t6, aq, rl",
-            "SRLW            ra, ra, t5",
+            "ANDI            t3, rdi, 0xfffffffc(-4)",
+            "SLLI            t4, rdi, 0x3(3)",
+            "ANDI            t5, t2, 0xff(255)",
+            "SLLW            t5, t5, t4",
+            "AMOOR.W         ra, t3, t5, aq, rl",
+            "SRLW            ra, ra, t4",
             "ANDI            ra, ra, 0xff(255)"
         ],
         "disassembly": "lock or [rdi], ah"
     },
     "f0660907": {
-        "instruction_count": 21,
+        "instruction_count": 19,
         "expected_asm": [
-            "ZEXT.H          t2, rax",
-            "ADDI            t3, rdi, 0x0(0)",
-            "ANDI            t4, t3, 0x3(3)",
+            "ANDI            t2, rdi, 0x3(3)",
             "ADDIW           ra, zero, 0x3(3)",
-            "BNE             t4, ra, 0x28(40)",
-            "ADDI            t4, state, 0x780(1920)",
+            "BNE             t2, ra, 0x28(40)",
+            "ADDI            t2, state, 0x780(1920)",
             "ADDIW           ra, zero, 0x1(1)",
-            "AMOADD.D        zero, t4, ra, aq, rl",
+            "AMOADD.D        zero, t2, ra, aq, rl",
             "FENCE          ",
-            "LHU             ra, t3, 0x0(0)",
-            "OR              t6, ra, t2",
-            "SH              t6, t3, 0x0(0)",
+            "LHU             ra, rdi, 0x0(0)",
+            "OR              t4, ra, rax",
+            "SH              t4, rdi, 0x0(0)",
             "FENCE          ",
             "JAL             zero, 0x20(32)",
-            "ANDI            t4, t3, 0xfffffffc(-4)",
-            "SLLI            t5, t3, 0x3(3)",
-            "ZEXT.H          t6, t2",
-            "SLLW            t6, t6, t5",
-            "AMOOR.W         ra, t4, t6, aq, rl",
-            "SRLW            ra, ra, t5",
+            "ANDI            t2, rdi, 0xfffffffc(-4)",
+            "SLLI            t3, rdi, 0x3(3)",
+            "ZEXT.H          t4, rax",
+            "SLLW            t4, t4, t3",
+            "AMOOR.W         ra, t2, t4, aq, rl",
+            "SRLW            ra, ra, t3",
             "ZEXT.H          ra, ra"
         ],
         "disassembly": "lock or [rdi], ax"
     },
     "f00907": {
-        "instruction_count": 4,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADD.UW          t2, rax, zero",
-            "ADDI            t3, rdi, 0x0(0)",
-            "AMOOR.W         ra, t3, t2, aq, rl",
-            "ADD.UW          ra, ra, zero"
+            "AMOOR.W         ra, rdi, rax, aq, rl"
         ],
         "disassembly": "lock or [rdi], eax"
     },
     "f0480907": {
-        "instruction_count": 2,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADDI            t2, rdi, 0x0(0)",
-            "AMOOR.D         ra, t2, rax, aq, rl"
+            "AMOOR.D         ra, rdi, rax, aq, rl"
         ],
         "disassembly": "lock or [rdi], rax"
     },
@@ -245,40 +238,56 @@
         "disassembly": "lock and [rdi], rax"
     },
     "f03027": {
-        "instruction_count": 5,
+        "instruction_count": 9,
         "expected_asm": [
-            "SRLI            t1, rax, 0x8(8)",
-            "ANDI            t1, t1, 0xff(255)",
-            "LBU             t2, rdi, 0x0(0)",
-            "XOR             ra, t2, t1",
-            "SB              ra, rdi, 0x0(0)"
+            "SRLI            t2, rax, 0x8(8)",
+            "ANDI            t2, t2, 0xff(255)",
+            "ANDI            t3, rdi, 0xfffffffc(-4)",
+            "SLLI            t4, rdi, 0x3(3)",
+            "ANDI            t5, t2, 0xff(255)",
+            "SLLW            t5, t5, t4",
+            "AMOXOR.W        ra, t3, t5, aq, rl",
+            "SRLW            ra, ra, t4",
+            "ANDI            ra, ra, 0xff(255)"
         ],
         "disassembly": "lock xor [rdi], ah"
     },
     "f0663107": {
-        "instruction_count": 4,
+        "instruction_count": 19,
         "expected_asm": [
-            "ZEXT.H          t1, rax",
-            "LHU             t2, rdi, 0x0(0)",
-            "XOR             ra, t2, t1",
-            "SH              ra, rdi, 0x0(0)"
+            "ANDI            t2, rdi, 0x3(3)",
+            "ADDIW           ra, zero, 0x3(3)",
+            "BNE             t2, ra, 0x28(40)",
+            "ADDI            t2, state, 0x780(1920)",
+            "ADDIW           ra, zero, 0x1(1)",
+            "AMOADD.D        zero, t2, ra, aq, rl",
+            "FENCE          ",
+            "LHU             ra, rdi, 0x0(0)",
+            "XOR             t4, ra, rax",
+            "SH              t4, rdi, 0x0(0)",
+            "FENCE          ",
+            "JAL             zero, 0x20(32)",
+            "ANDI            t2, rdi, 0xfffffffc(-4)",
+            "SLLI            t3, rdi, 0x3(3)",
+            "ZEXT.H          t4, rax",
+            "SLLW            t4, t4, t3",
+            "AMOXOR.W        ra, t2, t4, aq, rl",
+            "SRLW            ra, ra, t3",
+            "ZEXT.H          ra, ra"
         ],
         "disassembly": "lock xor [rdi], ax"
     },
     "f03107": {
-        "instruction_count": 3,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADD.UW          t1, rax, zero",
-            "ADDI            t3, rdi, 0x0(0)",
-            "AMOXOR.W        t2, t3, t1, aq, rl"
+            "AMOXOR.W        ra, rdi, rax, aq, rl"
         ],
         "disassembly": "lock xor [rdi], eax"
     },
     "f0483107": {
-        "instruction_count": 2,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADDI            t2, rdi, 0x0(0)",
-            "AMOXOR.D        t1, t2, rax, aq, rl"
+            "AMOXOR.D        ra, rdi, rax, aq, rl"
         ],
         "disassembly": "lock xor [rdi], rax"
     },
@@ -338,8 +347,8 @@
             "BNE             zero, t2, 0xffffffe8(-24)",
             "SRLW            t3, t3, ra",
             "ZEXT.H          t4, t3",
-            "SRLI            rax, rax, 0x10(16)",
-            "SLLI            rax, rax, 0x10(16)",
+            "LUI             t5, 0xffff0(1048560)",
+            "AND             rax, rax, t5",
             "OR              rax, rax, t4"
         ],
         "disassembly": "lock xchg [rdi], ax"
@@ -453,8 +462,8 @@
             "SUB             t4, t2, t3",
             "BEQ             t4, zero, 0x14(20)",
             "ZEXT.H          t5, t3",
-            "SRLI            rax, rax, 0x10(16)",
-            "SLLI            rax, rax, 0x10(16)",
+            "LUI             t6, 0xffff0(1048560)",
+            "AND             rax, rax, t6",
             "OR              rax, rax, t5"
         ],
         "disassembly": "lock cmpxchg [rdi], ax"
@@ -834,8 +843,8 @@
             "SRL             t1, t1, t2",
             "ZEXT.H          t1, t1",
             "ZEXT.H          t4, ra",
-            "SRLI            rax, rax, 0x10(16)",
-            "SLLI            rax, rax, 0x10(16)",
+            "LUI             t5, 0xffff0(1048560)",
+            "AND             rax, rax, t5",
             "OR              rax, rax, t4"
         ],
         "disassembly": "lock xadd [rdi], ax"

@@ -358,6 +358,9 @@ struct Recompiler {
     void andi(biscuit::GPR dest, biscuit::GPR src, u64 imm);
 
     void ori(biscuit::GPR dest, biscuit::GPR src, u64 imm);
+    void xori(biscuit::GPR dest, biscuit::GPR src, u64 imm);
+
+    void insertLow16(biscuit::GPR dest, biscuit::GPR value16);
 
     biscuit::GPR flag(x86_ref_e ref);
 
