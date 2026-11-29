@@ -2097,12 +2097,15 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
         *offset = 0;
     }
 
-    if (compile_state.cached_lea_operand == operand) {
+    if (compile_state.cached_lea_operand == operand && (offset || compile_state.cached_lea_offset == 0)) {
         ASSERT(compile_state.cached_lea_operand->mem.base == operand->mem.base);
         ASSERT(compile_state.cached_lea_operand->mem.index == operand->mem.index);
         ASSERT(compile_state.cached_lea_operand->mem.scale == operand->mem.scale);
         ASSERT(compile_state.cached_lea_operand->mem.disp.value == operand->mem.disp.value);
         ASSERT(compile_state.cached_lea_operand->mem.segment == operand->mem.segment);
+        if (offset) {
+            *offset = compile_state.cached_lea_offset;
+        }
         return compile_state.cached_lea;
     }
 
@@ -2141,10 +2144,9 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     }
 
     biscuit::GPR address = forced_dst == x0 ? scratch() : forced_dst;
-    if (!fold_disp) {
-        compile_state.cached_lea = address;
-        compile_state.cached_lea_operand = operand;
-    }
+    compile_state.cached_lea = address;
+    compile_state.cached_lea_operand = operand;
+    compile_state.cached_lea_offset = fold_disp ? *offset : 0;
 
     biscuit::GPR base, index;
 

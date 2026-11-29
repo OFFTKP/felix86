@@ -394,6 +394,7 @@ int main() {
             GEN(mov(qword[rdi + 128], 1));
             GEN(mov(rax, qword[rdi + 0x12345]));
             GEN(mov(qword[rdi + 0x12345], rax));
+            GEN(add(qword[rdi + 0x12345], rdx));
             GEN(mov(eax, dword[rdi + 0x1800]));
             GEN(mov(eax, dword[rdi + 0x7ffff800]));
             GEN(mov(eax, dword[r13 * 4 + 0x925ee0]));

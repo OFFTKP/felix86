@@ -13934,6 +13934,33 @@
         ],
         "disassembly": "mov [rdi+0x12345], rax"
     },
+    "48019745230100": {
+        "instruction_count": 21,
+        "expected_asm": [
+            "LUI             t2, 0x12(18)",
+            "ADD             t2, t2, rdi",
+            "LD              t1, t2, 0x345(837)",
+            "ADD             ra, t1, rdx",
+            "ADDI            cf, ra, 0x0(0)",
+            "SLTU            cf, cf, t1",
+            "ANDI            t3, ra, 0xff(255)",
+            "CPOPW           t3, t3",
+            "ANDI            t3, t3, 0x1(1)",
+            "XORI            t3, t3, 0x1(1)",
+            "SB              t3, state, 0x2d9(729)",
+            "ANDI            t3, ra, 0xf(15)",
+            "ANDI            t4, t1, 0xf(15)",
+            "SLTU            t3, t3, t4",
+            "SB              t3, state, 0x2da(730)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "SRLI            sf, ra, 0x3f(63)",
+            "SLT             of, ra, t1",
+            "SLTI            t3, rdx, 0x0(0)",
+            "XOR             of, of, t3",
+            "SD              ra, t2, 0x345(837)"
+        ],
+        "disassembly": "add [rdi+0x12345], rdx"
+    },
     "8b8700180000": {
         "instruction_count": 3,
         "expected_asm": [
