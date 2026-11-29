@@ -8732,7 +8732,7 @@ FAST_HANDLE(SARX) {
 
 FAST_HANDLE(RORX) {
     biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
-    biscuit::GPR src = rec.getGPR(&operands[1]);
+    biscuit::GPR src = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
     u8 shift = rec.getImmediate(&operands[2]);
     if (operands[0].size == 64) {
         shift &= 0x3F;
@@ -14981,7 +14981,7 @@ FAST_HANDLE(INVLPG) {
 }
 
 FAST_HANDLE(ANDN) {
-    biscuit::GPR result = operands[0].size == 64 ? rec.getGPR(&operands[0]) : rec.scratch();
+    biscuit::GPR result = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR src1 = rec.getGPR(&operands[1], X86_SIZE_QWORD);
     biscuit::GPR src2;
     if (operands[2].type == ZYDIS_OPERAND_TYPE_MEMORY) {

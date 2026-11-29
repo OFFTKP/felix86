@@ -166,6 +166,8 @@ static bool readsOnlyLowHalfOf32BitOperands(const ZydisDecodedInstruction& instr
     case ZYDIS_MNEMONIC_MOVSXD:
     case ZYDIS_MNEMONIC_NEG:
     case ZYDIS_MNEMONIC_NOT:
+    case ZYDIS_MNEMONIC_RORX:
+    case ZYDIS_MNEMONIC_ANDN:
     case ZYDIS_MNEMONIC_PUSH:
     case ZYDIS_MNEMONIC_POP:
     case ZYDIS_MNEMONIC_NOP: {
