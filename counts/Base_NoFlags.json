@@ -2490,19 +2490,16 @@
         "disassembly": "shr dx, 0x01"
     },
     "d1ea": {
-        "instruction_count": 3,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRLI            ra, t1, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SRLIW           rdx, rdx, 0x1(1)"
         ],
         "disassembly": "shr edx, 0x01"
     },
     "48d1ea": {
-        "instruction_count": 2,
+        "instruction_count": 1,
         "expected_asm": [
-            "SRLI            ra, rdx, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SRLI            rdx, rdx, 0x1(1)"
         ],
         "disassembly": "shr rdx, 0x01"
     },
@@ -2541,19 +2538,16 @@
         "disassembly": "shr dx, 0x3F"
     },
     "c1ea3f": {
-        "instruction_count": 3,
+        "instruction_count": 1,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRLI            ra, t1, 0x1f(31)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SRLIW           rdx, rdx, 0x1f(31)"
         ],
         "disassembly": "shr edx, 0x3F"
     },
     "48c1ea3f": {
-        "instruction_count": 2,
+        "instruction_count": 1,
         "expected_asm": [
-            "SRLI            ra, rdx, 0x3f(63)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SRLI            rdx, rdx, 0x3f(63)"
         ],
         "disassembly": "shr rdx, 0x3F"
     },

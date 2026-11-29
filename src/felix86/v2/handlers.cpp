@@ -3394,15 +3394,21 @@ FAST_HANDLE(SHR_imm) {
     shift &= instruction.operand_width == 64 ? 0x3F : 0x1F;
     bool z16_op = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_BYTE || size == X86_SIZE_WORD) &&
                   rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), size);
-    biscuit::GPR dst = z16_op ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
     bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
     bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF) && shift == 1;
-    if (z16_op && !needs_cf && !needs_of) {
+    bool use_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && shift != 0 &&
+                   !needs_cf && !needs_of;
+    biscuit::GPR dst = z16_op || use_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
+    if ((z16_op || use_reg) && !needs_cf && !needs_of) {
         result = dst;
     }
 
     if (shift != 0) {
-        as.SRLI(result, dst, shift);
+        if (use_reg && size == X86_SIZE_DWORD) {
+            as.SRLIW(result, dst, shift);
+        } else {
+            as.SRLI(result, dst, shift);
+        }
 
         if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
             rec.updateParity(result);
