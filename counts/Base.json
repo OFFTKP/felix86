@@ -17801,8 +17801,8 @@
             "ADD             t1, t1, rsi",
             "LB              ra, t1, 0xfffff800(-2048)",
             "ZEXT.H          t2, ra",
-            "SRLI            rdi, rdi, 0x10(16)",
-            "SLLI            rdi, rdi, 0x10(16)",
+            "LUI             t3, 0xffff0(1048560)",
+            "AND             rdi, rdi, t3",
             "OR              rdi, rdi, t2"
         ],
         "disassembly": "movsx di, byte ptr [rbx+rsi*1+0x2C00800]"
