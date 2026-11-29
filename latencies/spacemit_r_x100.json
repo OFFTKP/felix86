@@ -1,6 +1,6 @@
 {
     "schema": 1,
-    "commit": "2a3b473",
+    "commit": "540efea",
     "model": "Spacemit(R) X100",
     "results": {
         "add r, r": {
@@ -167,7 +167,7 @@
                 "throughput": 1.378
             },
             "r16": {
-                "latency": 5.603,
+                "latency": 5.583,
                 "throughput": 2.68
             },
             "r8 lo, lo": {
@@ -175,7 +175,7 @@
                 "throughput": 2.115
             },
             "r8 hi, lo": {
-                "latency": 7.616,
+                "latency": 7.611,
                 "throughput": 3.29
             }
         },
@@ -186,7 +186,7 @@
             },
             "r32": {
                 "latency": 3.081,
-                "throughput": 1.382
+                "throughput": 1.378
             },
             "r16": {
                 "latency": 5.583,
@@ -285,7 +285,7 @@
         },
         "or r, imm32": {
             "r64": {
-                "latency": 1.017,
+                "latency": 1.01,
                 "throughput": 1.01
             },
             "r32": {
@@ -341,17 +341,17 @@
                 "throughput": 0.34
             },
             "r8 hi, lo": {
-                "latency": 1.065,
+                "latency": 1.069,
                 "throughput": 0.987
             }
         },
         "and r, imm32": {
             "r64": {
-                "latency": 1.01,
+                "latency": 1.011,
                 "throughput": 1.01
             },
             "r32": {
-                "latency": 1.01,
+                "latency": 1.017,
                 "throughput": 1.01
             }
         },
@@ -365,7 +365,7 @@
                 "throughput": 0.375
             },
             "r16": {
-                "latency": 3.06,
+                "latency": 3.096,
                 "throughput": 1.348
             },
             "r8 lo, lo": {
@@ -373,11 +373,11 @@
                 "throughput": 1.348
             },
             "r8 hi, lo": {
-                "latency": 3.06,
+                "latency": 3.064,
                 "throughput": 1.36
             },
             "r8 lo, hi": {
-                "latency": 3.247,
+                "latency": 3.255,
                 "throughput": 1.677
             },
             "r8 hi, hi": {
@@ -395,16 +395,16 @@
                 "throughput": 0.709
             },
             "r16": {
-                "latency": 3.253,
+                "latency": 3.267,
                 "throughput": 1.677
             },
             "r8 lo, lo": {
-                "latency": 3.253,
+                "latency": 3.257,
                 "throughput": 1.677
             },
             "r8 hi, lo": {
-                "latency": 3.253,
-                "throughput": 1.677
+                "latency": 3.262,
+                "throughput": 1.681
             }
         },
         "xor r, imm32": {
@@ -423,15 +423,15 @@
                 "throughput": 0.344
             },
             "r32": {
-                "latency": 2.04,
+                "latency": 2.047,
                 "throughput": 0.678
             },
             "r16": {
-                "latency": 3.247,
-                "throughput": 1.677
+                "latency": 3.251,
+                "throughput": 1.682
             },
             "r8 lo, lo": {
-                "latency": 3.03,
+                "latency": 3.05,
                 "throughput": 1.345
             },
             "r8 hi, lo": {
@@ -497,11 +497,11 @@
                 "throughput": 2.013
             },
             "r8 lo, lo": {
-                "latency": 5.07,
+                "latency": 5.053,
                 "throughput": 1.446
             },
             "r8 hi, lo": {
-                "latency": 6.756,
+                "latency": 6.729,
                 "throughput": 2.545
             }
         },
@@ -515,7 +515,7 @@
                 "throughput": 0.678
             },
             "r16": {
-                "latency": 4.461,
+                "latency": 4.28,
                 "throughput": 2.013
             },
             "r8 lo, lo": {
@@ -523,7 +523,7 @@
                 "throughput": 1.446
             },
             "r8 hi, lo": {
-                "latency": 6.734,
+                "latency": 6.729,
                 "throughput": 2.545
             }
         },
@@ -537,7 +537,7 @@
                 "throughput": 0.375
             },
             "r16": {
-                "latency": 3.041,
+                "latency": 3.01,
                 "throughput": 1.678
             },
             "r8 lo, lo": {
@@ -546,17 +546,17 @@
             },
             "r8 hi, lo": {
                 "latency": 6.042,
-                "throughput": 2.298
+                "throughput": 2.285
             }
         },
         "shr r, imm": {
             "r64": {
-                "latency": 1.526,
-                "throughput": 0.678
+                "latency": 1.04,
+                "throughput": 0.344
             },
             "r32": {
-                "latency": 1.471,
-                "throughput": 0.71
+                "latency": 1.04,
+                "throughput": 0.344
             },
             "r16": {
                 "latency": 3.01,
@@ -700,7 +700,7 @@
             },
             "r8 hi, lo": {
                 "latency": 8.955,
-                "throughput": 7.304
+                "throughput": 7.323
             }
         },
         "ror r, cl": {
@@ -727,30 +727,30 @@
         },
         "rcl r, imm": {
             "r64": {
-                "latency": 105.265,
-                "throughput": 101.17
+                "latency": 105.611,
+                "throughput": 101.019
             },
             "r32": {
-                "latency": 60.201,
-                "throughput": 59.557
+                "latency": 60.206,
+                "throughput": 59.327
             },
             "r16": {
-                "latency": 27.679,
-                "throughput": 27.738
+                "latency": 27.774,
+                "throughput": 27.72
             },
             "r8 lo, lo": {
-                "latency": 17.431,
-                "throughput": 17.203
+                "latency": 17.415,
+                "throughput": 17.297
             },
             "r8 hi, lo": {
-                "latency": 19.032,
-                "throughput": 16.744
+                "latency": 19.024,
+                "throughput": 16.768
             }
         },
         "rcl r, cl": {
             "r64": {
                 "latency": 5.215,
-                "throughput": 4.019
+                "throughput": 4.02
             },
             "r32": {
                 "latency": 4.99,
@@ -771,46 +771,46 @@
         },
         "rcr r, imm": {
             "r64": {
-                "latency": 111.096,
-                "throughput": 109.481
+                "latency": 112.2,
+                "throughput": 109.509
             },
             "r32": {
-                "latency": 61.006,
-                "throughput": 60.64
+                "latency": 60.983,
+                "throughput": 60.638
             },
             "r16": {
-                "latency": 32.629,
-                "throughput": 32.501
+                "latency": 32.574,
+                "throughput": 32.469
             },
             "r8 lo, lo": {
-                "latency": 21.016,
-                "throughput": 20.994
+                "latency": 21.012,
+                "throughput": 21.003
             },
             "r8 hi, lo": {
-                "latency": 19.334,
-                "throughput": 19.324
+                "latency": 19.427,
+                "throughput": 19.348
             }
         },
         "rcr r, cl": {
             "r64": {
-                "latency": 9.27,
-                "throughput": 9.354
+                "latency": 9.148,
+                "throughput": 9.275
             },
             "r32": {
-                "latency": 10.228,
-                "throughput": 10.132
+                "latency": 10.332,
+                "throughput": 10.033
             },
             "r16": {
-                "latency": 11.626,
-                "throughput": 11.886
+                "latency": 11.655,
+                "throughput": 11.765
             },
             "r8 lo, lo": {
-                "latency": 11.176,
-                "throughput": 11.326
+                "latency": 11.14,
+                "throughput": 11.231
             },
             "r8 hi, lo": {
-                "latency": 11.219,
-                "throughput": 11.328
+                "latency": 11.166,
+                "throughput": 11.361
             }
         },
         "shl r, 1": {
@@ -837,12 +837,12 @@
         },
         "shr r, 1": {
             "r64": {
-                "latency": 1.526,
-                "throughput": 0.678
+                "latency": 1.04,
+                "throughput": 0.344
             },
             "r32": {
-                "latency": 1.471,
-                "throughput": 0.71
+                "latency": 1.04,
+                "throughput": 0.344
             },
             "r16": {
                 "latency": 3.01,
@@ -947,24 +947,24 @@
         },
         "rcr r, 1": {
             "r64": {
-                "latency": 9.108,
-                "throughput": 9.247
+                "latency": 9.149,
+                "throughput": 9.273
             },
             "r32": {
-                "latency": 10.187,
-                "throughput": 10.12
+                "latency": 10.301,
+                "throughput": 10.098
             },
             "r16": {
-                "latency": 11.601,
-                "throughput": 11.788
+                "latency": 11.641,
+                "throughput": 11.818
             },
             "r8 lo, lo": {
-                "latency": 11.162,
-                "throughput": 11.224
+                "latency": 11.171,
+                "throughput": 11.264
             },
             "r8 hi, lo": {
-                "latency": 11.155,
-                "throughput": 11.37
+                "latency": 11.229,
+                "throughput": 11.386
             }
         },
         "shld r, r, imm": {
@@ -1091,7 +1091,7 @@
         },
         "div r": {
             "r8 lo, lo": {
-                "latency": 14.686
+                "latency": 14.678
             }
         },
         "xor edx, edx; div r": {
@@ -1102,12 +1102,12 @@
                 "latency": 8.395
             },
             "r16": {
-                "latency": 10.577
+                "latency": 10.853
             }
         },
         "cbw; idiv r": {
             "r8 lo, lo": {
-                "latency": 19.91
+                "latency": 19.911
             }
         },
         "cwd; idiv r": {
@@ -1122,7 +1122,7 @@
         },
         "cqo; idiv r": {
             "r64": {
-                "latency": 8.717
+                "latency": 8.746
             }
         },
         "mov r, r": {
@@ -1327,7 +1327,7 @@
                 "throughput": 1.063
             },
             "r16": {
-                "latency": 4.949,
+                "latency": 4.915,
                 "throughput": 3.725
             },
             "r8 lo, lo": {
@@ -1349,32 +1349,32 @@
         },
         "cmpxchg r, r": {
             "r64": {
-                "latency": 1.959,
-                "throughput": 2.43
+                "latency": 1.95,
+                "throughput": 2.469
             },
             "r32": {
-                "latency": 2.97,
-                "throughput": 2.941
+                "latency": 2.957,
+                "throughput": 2.96
             },
             "r16": {
-                "latency": 4.007,
-                "throughput": 4.113
+                "latency": 3.98,
+                "throughput": 4.13
             },
             "r8 lo, lo": {
-                "latency": 3.999,
-                "throughput": 4.014
+                "latency": 3.995,
+                "throughput": 4.02
             },
             "r8 hi, lo": {
-                "latency": 4.511,
-                "throughput": 4.343
+                "latency": 4.501,
+                "throughput": 4.38
             },
             "r8 lo, hi": {
-                "latency": 4.028,
-                "throughput": 4.117
+                "latency": 4.005,
+                "throughput": 4.072
             },
             "r8 hi, hi": {
-                "latency": 4.004,
-                "throughput": 4.632
+                "latency": 4.055,
+                "throughput": 4.685
             }
         },
         "lea r, [r]": {
@@ -1415,7 +1415,7 @@
                 "throughput": 1.345
             },
             "r16": {
-                "latency": 3.01,
+                "latency": 3.137,
                 "throughput": 2.345
             }
         },
@@ -1519,15 +1519,15 @@
         },
         "lea r, [r + r*4 + disp32]": {
             "r64": {
-                "latency": 3.449,
-                "throughput": 1.688
+                "latency": 3.445,
+                "throughput": 1.69
             },
             "r32": {
-                "latency": 3.449,
-                "throughput": 1.688
+                "latency": 3.445,
+                "throughput": 1.69
             },
             "r16": {
-                "latency": 5.267,
+                "latency": 5.078,
                 "throughput": 2.68
             }
         },
@@ -1647,7 +1647,7 @@
         },
         "cmovp r, r": {
             "r64": {
-                "latency": 2.021,
+                "latency": 2.028,
                 "throughput": 1.02
             },
             "r32": {
@@ -1811,27 +1811,27 @@
         },
         "crc32 r, r8": {
             "r64": {
-                "latency": 9.978,
+                "latency": 9.977,
                 "throughput": 7.04
             },
             "r32": {
-                "latency": 9.936,
+                "latency": 9.937,
                 "throughput": 7.16
             }
         },
         "crc32 r, r": {
             "r64": {
-                "latency": 8.484,
-                "throughput": 6.028
+                "latency": 8.482,
+                "throughput": 6.027
             },
             "r32": {
-                "latency": 7.849,
+                "latency": 7.848,
                 "throughput": 5.881
             }
         },
         "crc32 r, r16": {
             "r32": {
-                "latency": 9.936,
+                "latency": 9.937,
                 "throughput": 7.16
             }
         },
@@ -1917,12 +1917,12 @@
         },
         "bzhi r, r, r": {
             "r64": {
-                "latency": 2.974,
-                "throughput": 2.958
+                "latency": 2.97,
+                "throughput": 2.903
             },
             "r32": {
-                "latency": 2.972,
-                "throughput": 3.006
+                "latency": 2.99,
+                "throughput": 3.001
             }
         },
         "pext r, r, r": {
@@ -1931,7 +1931,7 @@
                 "throughput": 18.417
             },
             "r32": {
-                "latency": 27.007,
+                "latency": 26.994,
                 "throughput": 20.788
             }
         },
@@ -2157,7 +2157,7 @@
         },
         "sqrtpd x, x": {
             "xmm": {
-                "latency": 39.001,
+                "latency": 39.007,
                 "throughput": 39.001
             }
         },
@@ -2181,7 +2181,7 @@
         },
         "rsqrtps x, x": {
             "xmm": {
-                "latency": 48.019,
+                "latency": 48.007,
                 "throughput": 48.017
             }
         },
@@ -2427,26 +2427,26 @@
         },
         "roundps x, x, imm": {
             "xmm": {
-                "latency": 48.672,
-                "throughput": 48.197
+                "latency": 48.682,
+                "throughput": 48.202
             }
         },
         "roundpd x, x, imm": {
             "xmm": {
-                "latency": 49.275,
+                "latency": 49.272,
                 "throughput": 48.797
             }
         },
         "roundss x, x, imm": {
             "xmm": {
-                "latency": 49.288,
-                "throughput": 49.289
+                "latency": 49.29,
+                "throughput": 49.288
             }
         },
         "roundsd x, x, imm": {
             "xmm": {
-                "latency": 49.851,
-                "throughput": 49.843
+                "latency": 49.847,
+                "throughput": 49.849
             }
         },
         "insertps x, x, imm": {
@@ -2517,8 +2517,8 @@
         },
         "cvtsi2ss x, r32": {
             "xmm": {
-                "latency": 3.355,
-                "throughput": 2.877
+                "latency": 3.356,
+                "throughput": 2.852
             }
         },
         "cvtsi2sd x, r64": {
@@ -2986,7 +2986,7 @@
         "psignw x, x": {
             "xmm": {
                 "latency": 14.001,
-                "throughput": 14.005
+                "throughput": 14.001
             }
         },
         "psignd x, x": {
@@ -3058,7 +3058,7 @@
         "punpckhwd x, x": {
             "xmm": {
                 "latency": 16.011,
-                "throughput": 15.005
+                "throughput": 15.001
             }
         },
         "punpckhdq x, x": {
@@ -3075,7 +3075,7 @@
         },
         "packsswb x, x": {
             "xmm": {
-                "latency": 10.059,
+                "latency": 10.011,
                 "throughput": 9.001
             }
         },
@@ -3190,7 +3190,7 @@
         "psraw x, x": {
             "xmm": {
                 "latency": 9.611,
-                "throughput": 9.001
+                "throughput": 9.1
             }
         },
         "psrad x, imm": {
@@ -3339,7 +3339,7 @@
         },
         "extractps r32, x, imm; pinsrd x, r32, imm": {
             "xmm": {
-                "latency": 19.423,
+                "latency": 19.411,
                 "throughput": 18.421
             }
         },
@@ -3433,8 +3433,8 @@
                 "throughput": 1.171
             },
             "ymm": {
-                "latency": 0.2,
-                "throughput": 0.07
+                "latency": 0.18,
+                "throughput": 0.087
             }
         },
         "vmovapd v, v": {
@@ -3443,8 +3443,8 @@
                 "throughput": 1.171
             },
             "ymm": {
-                "latency": 0.2,
-                "throughput": 0.071
+                "latency": 0.18,
+                "throughput": 0.087
             }
         },
         "vmovups v, v": {
@@ -3453,7 +3453,7 @@
                 "throughput": 1.171
             },
             "ymm": {
-                "latency": 0.2,
+                "latency": 0.18,
                 "throughput": 0.07
             }
         },
@@ -3464,7 +3464,7 @@
             },
             "ymm": {
                 "latency": 0.2,
-                "throughput": 0.07
+                "throughput": 0.087
             }
         },
         "vmovdqa v, v": {
@@ -3473,8 +3473,8 @@
                 "throughput": 1.171
             },
             "ymm": {
-                "latency": 0.2,
-                "throughput": 0.071
+                "latency": 0.18,
+                "throughput": 0.087
             }
         },
         "vmovdqu v, v": {
@@ -3483,8 +3483,8 @@
                 "throughput": 1.171
             },
             "ymm": {
-                "latency": 0.2,
-                "throughput": 0.071
+                "latency": 0.18,
+                "throughput": 0.07
             }
         },
         "vmovhlps v, v, v": {
@@ -3611,7 +3611,7 @@
         },
         "vaddpd v, v, v": {
             "xmm": {
-                "latency": 6.016,
+                "latency": 6.02,
                 "throughput": 5.006
             },
             "ymm": {
@@ -3665,7 +3665,7 @@
                 "throughput": 27.88
             },
             "ymm": {
-                "latency": 43.972,
+                "latency": 43.973,
                 "throughput": 43.764
             }
         },
@@ -3730,7 +3730,7 @@
         "vsqrtps v, v": {
             "xmm": {
                 "latency": 24.011,
-                "throughput": 24.001
+                "throughput": 24.005
             },
             "ymm": {
                 "latency": 36.001,
@@ -3740,23 +3740,23 @@
         "vsqrtpd v, v": {
             "xmm": {
                 "latency": 39.011,
-                "throughput": 39.001
+                "throughput": 39.007
             },
             "ymm": {
-                "latency": 66.036,
-                "throughput": 66.029
+                "latency": 66.042,
+                "throughput": 66.038
             }
         },
         "vsqrtss v, v, v": {
             "xmm": {
                 "latency": 26.011,
-                "throughput": 26.001
+                "throughput": 26.014
             }
         },
         "vsqrtsd v, v, v": {
             "xmm": {
-                "latency": 41.019,
-                "throughput": 41.001
+                "latency": 41.02,
+                "throughput": 41.007
             }
         },
         "vrcpps v, v": {
@@ -3766,17 +3766,17 @@
             },
             "ymm": {
                 "latency": 36.001,
-                "throughput": 36.173
+                "throughput": 36.001
             }
         },
         "vrsqrtps v, v": {
             "xmm": {
-                "latency": 50.015,
-                "throughput": 50.017
+                "latency": 50.013,
+                "throughput": 50.012
             },
             "ymm": {
-                "latency": 72.062,
-                "throughput": 72.043
+                "latency": 72.05,
+                "throughput": 72.029
             }
         },
         "vrcpss v, v, v": {
@@ -3787,8 +3787,8 @@
         },
         "vrsqrtss v, v, v": {
             "xmm": {
-                "latency": 53.018,
-                "throughput": 53.014
+                "latency": 53.015,
+                "throughput": 53.02
             }
         },
         "vminps v, v, v": {
@@ -4133,8 +4133,8 @@
                 "throughput": 36.061
             },
             "ymm": {
-                "latency": 70.903,
-                "throughput": 70.913
+                "latency": 70.919,
+                "throughput": 70.902
             }
         },
         "vdppd v, v, v, imm": {
@@ -4145,34 +4145,34 @@
         },
         "vroundps v, v, imm": {
             "xmm": {
-                "latency": 49.32,
-                "throughput": 49.073
+                "latency": 49.312,
+                "throughput": 49.074
             },
             "ymm": {
-                "latency": 47.383,
-                "throughput": 47.148
+                "latency": 47.377,
+                "throughput": 47.157
             }
         },
         "vroundpd v, v, imm": {
             "xmm": {
-                "latency": 52.455,
-                "throughput": 52.202
+                "latency": 52.447,
+                "throughput": 52.203
             },
             "ymm": {
-                "latency": 50.552,
-                "throughput": 50.306
+                "latency": 50.553,
+                "throughput": 50.305
             }
         },
         "vroundss v, v, v, imm": {
             "xmm": {
                 "latency": 53.72,
-                "throughput": 53.273
+                "throughput": 53.277
             }
         },
         "vroundsd v, v, v, imm": {
             "xmm": {
-                "latency": 56.508,
-                "throughput": 56.05
+                "latency": 56.518,
+                "throughput": 56.103
             }
         },
         "vinsertps v, v, v, imm": {
@@ -4469,20 +4469,20 @@
         },
         "vcvttsd2si r, x; vcvtsi2sd x, x, r": {
             "xmm": {
-                "latency": 22.094,
-                "throughput": 21.125
+                "latency": 22.092,
+                "throughput": 21.128
             }
         },
         "vcvtss2si r, x; vcvtsi2ss x, x, r": {
             "xmm": {
                 "latency": 30.293,
-                "throughput": 29.293
+                "throughput": 29.295
             }
         },
         "vcvtsd2si r, x; vcvtsi2sd x, x, r": {
             "xmm": {
-                "latency": 32.997,
-                "throughput": 32.033
+                "latency": 33.017,
+                "throughput": 31.996
             }
         },
         "vpaddb v, v, v": {
@@ -5067,8 +5067,8 @@
                 "throughput": 30.011
             },
             "ymm": {
-                "latency": 40.511,
-                "throughput": 39.521
+                "latency": 40.517,
+                "throughput": 39.528
             }
         },
         "vmpsadbw v, v, v, imm": {
@@ -5077,8 +5077,8 @@
                 "throughput": 34.281
             },
             "ymm": {
-                "latency": 67.549,
-                "throughput": 67.299
+                "latency": 67.547,
+                "throughput": 67.296
             }
         },
         "vpabsb v, v": {
@@ -5587,7 +5587,7 @@
                 "throughput": 4.271
             },
             "ymm": {
-                "latency": 5.051,
+                "latency": 5.001,
                 "throughput": 4.011
             }
         },
