@@ -14498,9 +14498,9 @@
     "480f40cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, of",
-            "CZERO.EQZ       t2, rbx, of",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rcx, of",
+            "CZERO.EQZ       t1, rbx, of",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovo rcx, rbx"
     },
@@ -14529,45 +14529,45 @@
     "480f41cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, of",
-            "CZERO.EQZ       t2, rcx, of",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rbx, of",
+            "CZERO.EQZ       t1, rcx, of",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovno rcx, rbx"
     },
     "480f42cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, cf",
-            "CZERO.EQZ       t2, rbx, cf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rcx, cf",
+            "CZERO.EQZ       t1, rbx, cf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovb rcx, rbx"
     },
     "480f43cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, cf",
-            "CZERO.EQZ       t2, rcx, cf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rbx, cf",
+            "CZERO.EQZ       t1, rcx, cf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovnb rcx, rbx"
     },
     "480f44cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, zf",
-            "CZERO.EQZ       t2, rbx, zf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rcx, zf",
+            "CZERO.EQZ       t1, rbx, zf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovz rcx, rbx"
     },
     "480f45cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, zf",
-            "CZERO.EQZ       t2, rcx, zf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rbx, zf",
+            "CZERO.EQZ       t1, rcx, zf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovnz rcx, rbx"
     },
@@ -14575,9 +14575,9 @@
         "instruction_count": 4,
         "expected_asm": [
             "OR              ra, cf, zf",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovbe rcx, rbx"
     },
@@ -14585,9 +14585,9 @@
         "instruction_count": 4,
         "expected_asm": [
             "OR              ra, cf, zf",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovnbe rcx, rbx"
     },
@@ -14595,9 +14595,9 @@
         "instruction_count": 4,
         "expected_asm": [
             "LBU             ra, state, 0x2d9(729)",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovp rcx, rbx"
     },
@@ -14605,27 +14605,27 @@
         "instruction_count": 4,
         "expected_asm": [
             "LBU             ra, state, 0x2d9(729)",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovnp rcx, rbx"
     },
     "480f48cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, sf",
-            "CZERO.EQZ       t2, rbx, sf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rcx, sf",
+            "CZERO.EQZ       t1, rbx, sf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovs rcx, rbx"
     },
     "480f49cb": {
         "instruction_count": 3,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, sf",
-            "CZERO.EQZ       t2, rcx, sf",
-            "OR              rcx, t1, t2"
+            "CZERO.NEZ       ra, rbx, sf",
+            "CZERO.EQZ       t1, rcx, sf",
+            "OR              rcx, ra, t1"
         ],
         "disassembly": "cmovns rcx, rbx"
     },
@@ -14633,9 +14633,9 @@
         "instruction_count": 4,
         "expected_asm": [
             "XOR             ra, sf, of",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovl rcx, rbx"
     },
@@ -14643,9 +14643,9 @@
         "instruction_count": 4,
         "expected_asm": [
             "XOR             ra, sf, of",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovnl rcx, rbx"
     },
@@ -14654,9 +14654,9 @@
         "expected_asm": [
             "XOR             ra, sf, of",
             "OR              ra, ra, zf",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovle rcx, rbx"
     },
@@ -14665,69 +14665,69 @@
         "expected_asm": [
             "XOR             ra, sf, of",
             "OR              ra, ra, zf",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              rcx, t2, t3"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2"
         ],
         "disassembly": "cmovnle rcx, rbx"
     },
     "0f40cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, of",
-            "CZERO.EQZ       t2, rbx, of",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rcx, of",
+            "CZERO.EQZ       t1, rbx, of",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovo ecx, ebx"
     },
     "0f41cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, of",
-            "CZERO.EQZ       t2, rcx, of",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rbx, of",
+            "CZERO.EQZ       t1, rcx, of",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovno ecx, ebx"
     },
     "0f42cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, cf",
-            "CZERO.EQZ       t2, rbx, cf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rcx, cf",
+            "CZERO.EQZ       t1, rbx, cf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovb ecx, ebx"
     },
     "0f43cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, cf",
-            "CZERO.EQZ       t2, rcx, cf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rbx, cf",
+            "CZERO.EQZ       t1, rcx, cf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnb ecx, ebx"
     },
     "0f44cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, zf",
-            "CZERO.EQZ       t2, rbx, zf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rcx, zf",
+            "CZERO.EQZ       t1, rbx, zf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovz ecx, ebx"
     },
     "0f45cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, zf",
-            "CZERO.EQZ       t2, rcx, zf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rbx, zf",
+            "CZERO.EQZ       t1, rcx, zf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnz ecx, ebx"
     },
@@ -14735,10 +14735,10 @@
         "instruction_count": 5,
         "expected_asm": [
             "OR              ra, cf, zf",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovbe ecx, ebx"
     },
@@ -14746,10 +14746,10 @@
         "instruction_count": 5,
         "expected_asm": [
             "OR              ra, cf, zf",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnbe ecx, ebx"
     },
@@ -14757,10 +14757,10 @@
         "instruction_count": 5,
         "expected_asm": [
             "LBU             ra, state, 0x2d9(729)",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovp ecx, ebx"
     },
@@ -14768,30 +14768,30 @@
         "instruction_count": 5,
         "expected_asm": [
             "LBU             ra, state, 0x2d9(729)",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnp ecx, ebx"
     },
     "0f48cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rcx, sf",
-            "CZERO.EQZ       t2, rbx, sf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rcx, sf",
+            "CZERO.EQZ       t1, rbx, sf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovs ecx, ebx"
     },
     "0f49cb": {
         "instruction_count": 4,
         "expected_asm": [
-            "CZERO.NEZ       t1, rbx, sf",
-            "CZERO.EQZ       t2, rcx, sf",
-            "OR              ra, t1, t2",
-            "ADD.UW          rcx, ra, zero"
+            "CZERO.NEZ       ra, rbx, sf",
+            "CZERO.EQZ       t1, rcx, sf",
+            "OR              rcx, ra, t1",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovns ecx, ebx"
     },
@@ -14799,10 +14799,10 @@
         "instruction_count": 5,
         "expected_asm": [
             "XOR             ra, sf, of",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovl ecx, ebx"
     },
@@ -14810,10 +14810,10 @@
         "instruction_count": 5,
         "expected_asm": [
             "XOR             ra, sf, of",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnl ecx, ebx"
     },
@@ -14822,10 +14822,10 @@
         "expected_asm": [
             "XOR             ra, sf, of",
             "OR              ra, ra, zf",
-            "CZERO.NEZ       t2, rcx, ra",
-            "CZERO.EQZ       t3, rbx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rcx, ra",
+            "CZERO.EQZ       t2, rbx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovle ecx, ebx"
     },
@@ -14834,10 +14834,10 @@
         "expected_asm": [
             "XOR             ra, sf, of",
             "OR              ra, ra, zf",
-            "CZERO.NEZ       t2, rbx, ra",
-            "CZERO.EQZ       t3, rcx, ra",
-            "OR              t1, t2, t3",
-            "ADD.UW          rcx, t1, zero"
+            "CZERO.NEZ       t1, rbx, ra",
+            "CZERO.EQZ       t2, rcx, ra",
+            "OR              rcx, t1, t2",
+            "ADD.UW          rcx, rcx, zero"
         ],
         "disassembly": "cmovnle ecx, ebx"
     },
