@@ -403,6 +403,15 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
     }
 }
 
+static ZydisAccessedFlagsMask flagsWritten(const ZydisDecodedInstruction& instruction) {
+    if (!instruction.cpu_flags) {
+        return ALL_CPUFLAGS;
+    }
+
+    const ZydisAccessedFlags* flags = instruction.cpu_flags;
+    return (flags->modified | flags->set_0 | flags->set_1 | flags->undefined) & ALL_CPUFLAGS;
+}
+
 static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands) {
     auto opt = rec.getNextInstruction();
     if (!opt) {
@@ -429,7 +438,7 @@ static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecod
     }
 
     u64 next_rip = rip + instruction.length;
-    if (rec.anyFlagNeededAfter(next_rip)) {
+    if (rec.anyFlagNeededAfter(next_rip, flagsWritten(instruction))) {
         return false;
     }
 
@@ -578,7 +587,7 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     }
 
     u64 next_rip = rip + instruction.length;
-    if (rec.anyFlagNeededAfter(next_rip)) {
+    if (rec.anyFlagNeededAfter(next_rip, flagsWritten(instruction))) {
         return false;
     }
 

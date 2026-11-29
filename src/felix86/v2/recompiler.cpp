@@ -2708,14 +2708,14 @@ bool Recompiler::shouldEmitFlag(u64 rip, x86_ref_e ref) {
     return compile_state.flag_access.getFlagsNeeded(rip, mask) != 0;
 }
 
-bool Recompiler::anyFlagNeededAfter(u64 rip) {
+bool Recompiler::anyFlagNeededAfter(u64 rip, ZydisAccessedFlagsMask mask) {
     if (flag_mode == FlagMode::AlwaysEmit || g_config.single_step) {
         return true;
     } else if (flag_mode == FlagMode::NeverEmit) {
         return false;
     }
 
-    return compile_state.flag_access.getFlagsNeededAfterInstruction(rip, ALL_CPUFLAGS) != 0;
+    return compile_state.flag_access.getFlagsNeededAfterInstruction(rip, mask) != 0;
 }
 
 void Recompiler::updateOverflowSub(biscuit::GPR lhs, biscuit::GPR rhs, biscuit::GPR result, x86_size_e size_e) {
