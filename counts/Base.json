@@ -13544,13 +13544,13 @@
     "c4e260f2c1": {
         "instruction_count": 7,
         "expected_asm": [
-            "ANDN            ra, rcx, rbx",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "ADD.UW          zf, ra, zero",
+            "ANDN            rax, rcx, rbx",
+            "SRLIW           sf, rax, 0x1f(31)",
+            "ADD.UW          zf, rax, zero",
             "SLTIU           zf, zf, 0x1(1)",
             "ADDIW           of, zero, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ADD.UW          rax, ra, zero"
+            "ADD.UW          rax, rax, zero"
         ],
         "disassembly": "andn eax, ebx, ecx"
     },
@@ -13568,14 +13568,14 @@
     "c4e260f207": {
         "instruction_count": 8,
         "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "ANDN            ra, t1, rbx",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "ADD.UW          zf, ra, zero",
+            "LWU             ra, rdi, 0x0(0)",
+            "ANDN            rax, ra, rbx",
+            "SRLIW           sf, rax, 0x1f(31)",
+            "ADD.UW          zf, rax, zero",
             "SLTIU           zf, zf, 0x1(1)",
             "ADDIW           of, zero, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ADD.UW          rax, ra, zero"
+            "ADD.UW          rax, rax, zero"
         ],
         "disassembly": "andn eax, ebx, [rdi]"
     },
@@ -19170,10 +19170,9 @@
         "disassembly": "shrx rax, [rdi], rcx"
     },
     "c4e37bf0c305": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADD.UW          ra, rbx, zero",
-            "RORIW           rax, ra, 0x5(5)",
+            "RORIW           rax, rbx, 0x5(5)",
             "ADD.UW          rax, rax, zero"
         ],
         "disassembly": "rorx eax, ebx, 0x05"

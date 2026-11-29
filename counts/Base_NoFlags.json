@@ -6938,8 +6938,8 @@
     "c4e260f2c1": {
         "instruction_count": 2,
         "expected_asm": [
-            "ANDN            ra, rcx, rbx",
-            "ADD.UW          rax, ra, zero"
+            "ANDN            rax, rcx, rbx",
+            "ADD.UW          rax, rax, zero"
         ],
         "disassembly": "andn eax, ebx, ecx"
     },
@@ -6953,9 +6953,9 @@
     "c4e260f207": {
         "instruction_count": 3,
         "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "ANDN            ra, t1, rbx",
-            "ADD.UW          rax, ra, zero"
+            "LWU             ra, rdi, 0x0(0)",
+            "ANDN            rax, ra, rbx",
+            "ADD.UW          rax, rax, zero"
         ],
         "disassembly": "andn eax, ebx, [rdi]"
     },
