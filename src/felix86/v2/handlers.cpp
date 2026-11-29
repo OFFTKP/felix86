@@ -3910,11 +3910,12 @@ FAST_HANDLE(LEA) {
     operands[1].mem.segment = ZYDIS_REGISTER_NONE;
     operands[1].attributes &= ~ZYDIS_ATTRIB_HAS_SEGMENT;
     bool base_is_ip = operands[1].mem.base == ZYDIS_REGISTER_RIP || operands[1].mem.base == ZYDIS_REGISTER_EIP;
+    bool dst_is_base = operands[1].mem.base != ZYDIS_REGISTER_NONE && !base_is_ip &&
+                       rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.base);
+    bool dst_is_index =
+        operands[1].mem.index != ZYDIS_REGISTER_NONE && rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.index);
     bool can_use_dst_directly =
-        operands[0].size != 16 &&
-        (operands[1].mem.base == ZYDIS_REGISTER_NONE || base_is_ip ||
-         rec.zydisToRef(operands[0].reg.value) != rec.zydisToRef(operands[1].mem.base)) &&
-        (operands[1].mem.index == ZYDIS_REGISTER_NONE || rec.zydisToRef(operands[0].reg.value) != rec.zydisToRef(operands[1].mem.index));
+        operands[0].size != 16 && (!(dst_is_base || dst_is_index) || IsValidSigned12BitImm(operands[1].mem.disp.value));
     biscuit::GPR forced_dst = !can_use_dst_directly ? x0 : rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR address = rec.lea(&operands[1], true, forced_dst);
     rec.setGPR(&operands[0], address);
