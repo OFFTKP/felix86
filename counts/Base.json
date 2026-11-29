@@ -13916,6 +13916,82 @@
         ],
         "disassembly": "mov qword ptr [rdi+0x80], 0x01"
     },
+    "488b8745230100": {
+        "instruction_count": 3,
+        "expected_asm": [
+            "LUI             ra, 0x12(18)",
+            "ADD             ra, ra, rdi",
+            "LD              rax, ra, 0x345(837)"
+        ],
+        "disassembly": "mov rax, [rdi+0x12345]"
+    },
+    "48898745230100": {
+        "instruction_count": 3,
+        "expected_asm": [
+            "LUI             ra, 0x12(18)",
+            "ADD             ra, ra, rdi",
+            "SD              rax, ra, 0x345(837)"
+        ],
+        "disassembly": "mov [rdi+0x12345], rax"
+    },
+    "8b8700180000": {
+        "instruction_count": 3,
+        "expected_asm": [
+            "LUI             ra, 0x2(2)",
+            "ADD             ra, ra, rdi",
+            "LWU             rax, ra, 0xfffff800(-2048)"
+        ],
+        "disassembly": "mov eax, [rdi+0x1800]"
+    },
+    "8b8700f8ff7f": {
+        "instruction_count": 4,
+        "expected_asm": [
+            "LUI             ra, 0x80000(524288)",
+            "ADDIW           ra, ra, 0xfffff800(-2048)",
+            "ADD             ra, ra, rdi",
+            "LWU             rax, ra, 0x0(0)"
+        ],
+        "disassembly": "mov eax, [rdi+0x7FFFF800]"
+    },
+    "428b04ade05e9200": {
+        "instruction_count": 3,
+        "expected_asm": [
+            "LUI             ra, 0x926(2342)",
+            "SH2ADD          ra, r13, ra",
+            "LWU             rax, ra, 0xfffffee0(-288)"
+        ],
+        "disassembly": "mov eax, [r13*4+0x925EE0]"
+    },
+    "420304ade05e9200": {
+        "instruction_count": 24,
+        "expected_asm": [
+            "LUI             t2, 0x926(2342)",
+            "SH2ADD          t2, r13, t2",
+            "LWU             t1, t2, 0xfffffee0(-288)",
+            "ADD             ra, rax, t1",
+            "ADD.UW          t3, rax, zero",
+            "ADD.UW          cf, ra, zero",
+            "SLTU            cf, cf, t3",
+            "ANDI            t4, ra, 0xff(255)",
+            "CPOPW           t4, t4",
+            "ANDI            t4, t4, 0x1(1)",
+            "XORI            t4, t4, 0x1(1)",
+            "SB              t4, state, 0x2d9(729)",
+            "ANDI            t4, ra, 0xf(15)",
+            "ANDI            t5, rax, 0xf(15)",
+            "SLTU            t4, t4, t5",
+            "SB              t4, state, 0x2da(730)",
+            "ADD.UW          zf, ra, zero",
+            "SLTIU           zf, zf, 0x1(1)",
+            "SRLIW           sf, ra, 0x1f(31)",
+            "XOR             t4, rax, ra",
+            "XOR             of, t1, ra",
+            "AND             of, of, t4",
+            "BEXTI           of, of, 0x1f(31)",
+            "ADD.UW          rax, ra, zero"
+        ],
+        "disassembly": "add eax, [r13*4+0x925EE0]"
+    },
     "f6f2": {
         "instruction_count": 22,
         "expected_asm": [
@@ -17783,6 +17859,20 @@
             "LH              rax, rdi, 0x0(0)"
         ],
         "disassembly": "movsx rax, word ptr [rdi]"
+    },
+    "660fbebc330008c002": {
+        "instruction_count": 8,
+        "expected_asm": [
+            "LUI             t1, 0x2c01(11265)",
+            "ADD             t1, t1, rbx",
+            "ADD             t1, t1, rsi",
+            "LB              ra, t1, 0xfffff800(-2048)",
+            "ZEXT.H          t2, ra",
+            "SRLI            rdi, rdi, 0x10(16)",
+            "SLLI            rdi, rdi, 0x10(16)",
+            "OR              rdi, rdi, t2"
+        ],
+        "disassembly": "movsx di, byte ptr [rbx+rsi*1+0x2C00800]"
     },
     "c9": {
         "instruction_count": 3,
