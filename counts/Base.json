@@ -14454,6 +14454,47 @@
         ],
         "disassembly": "lea rax, [rdi+rsi*4+0x12345678]"
     },
+    "488d34b6": {
+        "instruction_count": 1,
+        "expected_asm": [
+            "SH2ADD          rsi, rsi, rsi"
+        ],
+        "disassembly": "lea rsi, [rsi+rsi*4]"
+    },
+    "8d7601": {
+        "instruction_count": 2,
+        "expected_asm": [
+            "ADDI            rsi, rsi, 0x1(1)",
+            "ADD.UW          rsi, rsi, zero"
+        ],
+        "disassembly": "lea esi, [rsi+0x01]"
+    },
+    "488d7cb740": {
+        "instruction_count": 2,
+        "expected_asm": [
+            "SH2ADD          rdi, rsi, rdi",
+            "ADDI            rdi, rdi, 0x40(64)"
+        ],
+        "disassembly": "lea rdi, [rdi+rsi*4+0x40]"
+    },
+    "488d74b740": {
+        "instruction_count": 2,
+        "expected_asm": [
+            "SH2ADD          rsi, rsi, rdi",
+            "ADDI            rsi, rsi, 0x40(64)"
+        ],
+        "disassembly": "lea rsi, [rdi+rsi*4+0x40]"
+    },
+    "488dbf78563412": {
+        "instruction_count": 4,
+        "expected_asm": [
+            "LUI             ra, 0x12345(74565)",
+            "ADDIW           ra, ra, 0x678(1656)",
+            "ADD             ra, ra, rdi",
+            "ADDI            rdi, ra, 0x0(0)"
+        ],
+        "disassembly": "lea rdi, [rdi+0x12345678]"
+    },
     "480f40cb": {
         "instruction_count": 3,
         "expected_asm": [

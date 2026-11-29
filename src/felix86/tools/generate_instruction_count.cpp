@@ -430,6 +430,11 @@ int main() {
             GEN(lea(rax, ptr[rdi + 4 * rsi]));
             GEN(lea(rax, ptr[rdi + 4 * rsi + 0x40]));
             GEN(lea(rax, ptr[rdi + 4 * rsi + 0x12345678]));
+            GEN(lea(rsi, ptr[rsi + rsi * 4]));
+            GEN(lea(esi, ptr[rsi + 0x1]));
+            GEN(lea(rdi, ptr[rdi + 4 * rsi + 0x40]));
+            GEN(lea(rsi, ptr[rdi + 4 * rsi + 0x40]));
+            GEN(lea(rdi, ptr[rdi + 0x12345678]));
             GEN(cmovo(rcx, rbx));
             GEN(cmovno(rcx, rbx));
             GEN(cmovb(rcx, rbx));
