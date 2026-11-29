@@ -2099,12 +2099,15 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
         *offset = 0;
     }
 
-    if (compile_state.cached_lea_operand == operand) {
+    if (compile_state.cached_lea_operand == operand && (offset || compile_state.cached_lea_offset == 0)) {
         ASSERT(compile_state.cached_lea_operand->mem.base == operand->mem.base);
         ASSERT(compile_state.cached_lea_operand->mem.index == operand->mem.index);
         ASSERT(compile_state.cached_lea_operand->mem.scale == operand->mem.scale);
         ASSERT(compile_state.cached_lea_operand->mem.disp.value == operand->mem.disp.value);
         ASSERT(compile_state.cached_lea_operand->mem.segment == operand->mem.segment);
+        if (offset) {
+            *offset = compile_state.cached_lea_offset;
+        }
         return compile_state.cached_lea;
     }
 
@@ -2116,15 +2119,22 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     ASSERT(!has_segment || compile_state.mode32 || operand->mem.segment == ZYDIS_REGISTER_FS || operand->mem.segment == ZYDIS_REGISTER_GS);
     i64 disp = operand->mem.disp.value;
     bool addressing32 = compile_state.mode32 || (compile_state.instruction->attributes & ZYDIS_ATTRIB_HAS_ADDRESSSIZE);
-    bool fold_disp =
-        offset && disp != 0 && IsValidSigned12BitImm(disp) && !has_segment && !g_config.paranoid && (g_config.no_address_overflow || !addressing32);
+    bool rip_relative = operand->mem.base == ZYDIS_REGISTER_RIP || operand->mem.base == ZYDIS_REGISTER_EIP;
+    bool can_fold = offset && disp != 0 && !has_segment && !g_config.paranoid && (g_config.no_address_overflow || !addressing32);
+    bool fold_disp = can_fold && IsValidSigned12BitImm(disp);
     if (fold_disp) {
         *offset = disp;
         disp = 0;
+    } else if (can_fold && !rip_relative) {
+        i64 low = (i64)((u64)disp << 52) >> 52;
+        i64 high = disp - low;
+        if (low != 0 && high >= INT32_MIN && high <= INT32_MAX) {
+            fold_disp = true;
+            *offset = low;
+            disp = high;
+        }
     }
     bool has_disp = disp != 0;
-
-    bool rip_relative = operand->mem.base == ZYDIS_REGISTER_RIP || operand->mem.base == ZYDIS_REGISTER_EIP;
     if (!use_temp && forced_dst == x0 && !has_segment && !has_disp && !rip_relative) {
         if (has_base && !has_index) {
             return getGPR(operand->mem.base);
@@ -2136,10 +2146,9 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     }
 
     biscuit::GPR address = forced_dst == x0 ? scratch() : forced_dst;
-    if (!fold_disp) {
-        compile_state.cached_lea = address;
-        compile_state.cached_lea_operand = operand;
-    }
+    compile_state.cached_lea = address;
+    compile_state.cached_lea_operand = operand;
+    compile_state.cached_lea_offset = fold_disp ? *offset : 0;
 
     biscuit::GPR base, index;
 

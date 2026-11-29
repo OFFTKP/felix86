@@ -392,6 +392,13 @@ int main() {
             GEN_Group1(mov);
             GEN(mov(rax, qword[rdi + 128]));
             GEN(mov(qword[rdi + 128], 1));
+            GEN(mov(rax, qword[rdi + 0x12345]));
+            GEN(mov(qword[rdi + 0x12345], rax));
+            GEN(add(qword[rdi + 0x12345], rdx));
+            GEN(mov(eax, dword[rdi + 0x1800]));
+            GEN(mov(eax, dword[rdi + 0x7ffff800]));
+            GEN(mov(eax, dword[r13 * 4 + 0x925ee0]));
+            GEN(add(eax, dword[r13 * 4 + 0x925ee0]));
             GEN(div(dl));
             GEN(div(dh));
             GEN(div(dx));
@@ -574,6 +581,7 @@ int main() {
             GEN(movsx(eax, word[rdi]));
             GEN(movsx(rax, byte[rdi]));
             GEN(movsx(rax, word[rdi]));
+            GEN(movsx(di, byte[rbx + rsi + 0x2c00800]));
             GEN(leave());
             GEN(bswap(ecx));
             GEN(bswap(rcx));

@@ -205,6 +205,7 @@ struct CompileState {
 
     biscuit::GPR cached_lea = x0;
     const ZydisDecodedOperand* cached_lea_operand{};
+    i64 cached_lea_offset = 0;
 
     bool lock_handled = false;
     bool skip_next = false;
