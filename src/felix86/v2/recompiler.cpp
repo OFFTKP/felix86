@@ -124,16 +124,90 @@ static bool is_stack_operand(const ZydisDecodedOperand& operand) {
     return operand.type == ZYDIS_OPERAND_TYPE_MEMORY && (operand.mem.base == ZYDIS_REGISTER_RSP || operand.mem.base == ZYDIS_REGISTER_ESP);
 }
 
+static bool isGPRClass(ZydisRegister reg) {
+    switch (ZydisRegisterGetClass(reg)) {
+    case ZYDIS_REGCLASS_GPR8:
+    case ZYDIS_REGCLASS_GPR16:
+    case ZYDIS_REGCLASS_GPR32:
+    case ZYDIS_REGCLASS_GPR64: {
+        return true;
+    }
+    default: {
+        return false;
+    }
+    }
+}
+
+static bool isAlwaysWritten(const ZydisDecodedInstruction& instruction, const ZydisDecodedOperand& operand, int index) {
+    if (index == 0 && (instruction.mnemonic == ZYDIS_MNEMONIC_BSF || instruction.mnemonic == ZYDIS_MNEMONIC_BSR)) {
+        return false;
+    }
+
+    return operand.actions & ZYDIS_OPERAND_ACTION_WRITE;
+}
+
+static bool readsOnlyLowHalfOf32BitOperands(const ZydisDecodedInstruction& instruction, const ZydisDecodedOperand* operands) {
+    switch (instruction.mnemonic) {
+    case ZYDIS_MNEMONIC_ADD:
+    case ZYDIS_MNEMONIC_SUB:
+    case ZYDIS_MNEMONIC_AND:
+    case ZYDIS_MNEMONIC_OR:
+    case ZYDIS_MNEMONIC_XOR:
+    case ZYDIS_MNEMONIC_MOV:
+    case ZYDIS_MNEMONIC_LEA:
+    case ZYDIS_MNEMONIC_SHL:
+    case ZYDIS_MNEMONIC_SHR:
+    case ZYDIS_MNEMONIC_SAR:
+    case ZYDIS_MNEMONIC_CMP:
+    case ZYDIS_MNEMONIC_TEST:
+    case ZYDIS_MNEMONIC_IMUL:
+    case ZYDIS_MNEMONIC_MOVZX:
+    case ZYDIS_MNEMONIC_MOVSX:
+    case ZYDIS_MNEMONIC_MOVSXD:
+    case ZYDIS_MNEMONIC_NEG:
+    case ZYDIS_MNEMONIC_NOT:
+    case ZYDIS_MNEMONIC_RORX:
+    case ZYDIS_MNEMONIC_ANDN:
+    case ZYDIS_MNEMONIC_PUSH:
+    case ZYDIS_MNEMONIC_POP:
+    case ZYDIS_MNEMONIC_NOP: {
+        break;
+    }
+    default: {
+        return false;
+    }
+    }
+
+    for (int i = 0; i < instruction.operand_count; i++) {
+        if (operands[i].type != ZYDIS_OPERAND_TYPE_REGISTER) {
+            continue;
+        }
+
+        ZydisRegisterClass reg_class = ZydisRegisterGetClass(operands[i].reg.value);
+        if (!isGPRClass(operands[i].reg.value) && reg_class != ZYDIS_REGCLASS_FLAGS && reg_class != ZYDIS_REGCLASS_IP) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
     Dispatcher::emitDispatcher(code_cache->getThunkArea(), CodeCache::thunk_area_size, code_cache->getPointers(), relocatable);
 
-    as = Assembler(code_cache->getBlockArea(), code_cache->getBlockAreaSize());
+    staging_buffer = mmap(nullptr, staging_buffer_size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ASSERT_MSG(staging_buffer != MAP_FAILED, "Failed to map staging buffer with %d", errno);
+
+    as = Assembler((u8*)staging_buffer, staging_buffer_size);
+
     if (g_config.auto_compress) {
         as.EnableOptimization(Optimization::AutoCompress);
     }
 }
 
-Recompiler::~Recompiler() = default;
+Recompiler::~Recompiler() {
+    munmap(staging_buffer, staging_buffer_size);
+}
 
 // Note: This function is important. When we invalidate a block range, our choices are either iterate every block that links
 // to this block and unlink it, this is expensive both performance wise and memory wise, or we can instead insert a piece
@@ -165,9 +239,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
 
     if (linked_block) {
         // This was jumped to by a link. We need to unlink the caller so it doesn't jump here again.
-        u8* cursor = state->recompiler->as.GetCursorPointer();
-        ASSERT_MSG(linked_block > (u8*)state->recompiler->getStartOfCodeCache() && linked_block <= cursor, "%p < %p <= %p",
-                   (u8*)state->recompiler->getStartOfCodeCache(), linked_block, cursor);
+        ASSERT_MSG(state->recompiler->isInJitCode((u64)linked_block - sizeof(u32)), "Link from %p is not in the code cache", linked_block);
 
         u32 auipc, addi;
         {
@@ -185,7 +257,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
         bool linked_by_jump = ((previous_opcode == 0x6f || previous_opcode == 0x67) && previous_rd == t5.Index()) || previous_instruction == addi;
         // The second argument (which we got from t5) is going to be one instruction before the link point
         // To confirm this, we can check that it truly is an AUIPC(t5, 0):
-        bool linked_after_auipc = linked_block < cursor && *(u32*)linked_block == auipc;
+        bool linked_after_auipc = state->recompiler->isInJitCode((u64)linked_block) && *(u32*)linked_block == auipc;
         ASSERT_MSG(linked_by_jump != linked_after_auipc, "Bad link at %p", linked_block);
 
         // In RSB CALL we use AUIPC, as JAL link register is taken by x1, in other cases we use JAL or AUIPC+ADDI so t5
@@ -194,25 +266,24 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
 
         // And here we need to mark the block for linking again. This will either link if the block is already compiled
         // or jump back to dispatcher that will link when the block gets compiled.
-        state->recompiler->as.SetCursorPointer(link_location);
         // Because there was a writebackState before entering this function, state->rip contains the guest address that we tried
         // to jump to before getting hit by this invalidation. So we can jumpAndLink there.
         u32 link_instruction = *(u32*)(link_location + sizeof(u32));
         bool return_hint = ((link_instruction >> 7) & 0x1f) == ra.Index();
-        // Don't make the ret stub jump go to address cache, as it would jump to itself
-        bool is_ret_stub = metadata.ret_stub == (u64)link_location;
-        state->recompiler->compile_state.single_step_mode = state->single_step_mode;
-        state->recompiler->jumpAndLink(rip, mode32, return_hint, is_ret_stub);
-        state->recompiler->as.SetCursorPointer(cursor);
+        // Don't make the jump go to address cache, if this is a CALL return target the entry points here so it would jump to itself
+        Recompiler& rec = *state->recompiler;
+        rec.compile_state.single_step_mode = state->single_step_mode;
+        if (rec.isSingleStepping()) {
+            writeDispatcherExit(link_location, mode32, return_hint, true);
+        } else if (rec.blockExists(address)) {
+            writeDirectLink(link_location, rec.getBlockMetadata(address).host_address, return_hint);
+        } else {
+            writeDispatcherExit(link_location, mode32, return_hint, true);
+            rec.addPendingLink(link_location, address, return_hint);
+        }
         flush_icache((u64)link_location, (u64)link_location + 4096);
     } else {
         // The dispatcher makes sure the third argument is set to 0 if we get here not from a link
-    }
-}
-
-void Recompiler::resizeOrClearCodeCache(ThreadState* state) {
-    if (!code_cache->grow()) {
-        clearCodeCache(state);
     }
 }
 
@@ -222,7 +293,6 @@ void Recompiler::clearCodeCache(ThreadState* state) {
     code_cache->clear();
     pending_links.clear();
     clearAddressCache();
-    as.RewindBuffer();
 }
 
 void Recompiler::clearAddressCache() {
@@ -295,7 +365,6 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
     const u64 start_rip = rip;
     const bool mode32 = state->ctx.Mode32();
     const TaggedAddress address = TaggedAddress::make(rip, mode32);
-    u64 start;
 
     compile_state.single_step_mode = state->single_step_mode;
 
@@ -305,15 +374,18 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
     int overruns = 0;
     u64 protect_end = 0;
     SequenceResult result;
+    PublishInfo info{};
+    BlockMetadata* published = nullptr;
     do {
-        size_t remaining_size = code_cache->getMappedEnd() - as.GetCursorPointer();
-        // TODO: restrict max x86 instruction count per block
-        if (remaining_size < 400'000) { // less than ~400KB left, clear cache
-            resizeOrClearCodeCache(state);
+        as.RewindBuffer();
+        result = compileSequence(mode32, rip, &protect_end);
+        if (result == SequenceResult::Compiled) {
+            published = publishBlock(info, protect_end);
+            if (!published) {
+                result = SequenceResult::Modified;
+            }
         }
 
-        start = (u64)as.GetCursorPointer();
-        result = compileSequence(mode32, rip, &protect_end);
         if (result == SequenceResult::SideExitOutOfRange) {
             ASSERT(!compile_state.superblocks_disabled);
             // Retry without superblocks, as the block gets too big and the side exits out of range
@@ -331,27 +403,25 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
         compile_state.single_step_mode = SingleStepMode::None;
     }
 
-    u64 host_address_end = (u64)as.GetCursorPointer();
-
-    ASSERT(host_address_end - start >= 8); // At least 2 instructions, so that our unlinking logic works
-
-    BlockMetadata& block_meta = getBlockMetadata(address);
-    code_cache->addHostPcLookup(host_address_end - 1, &block_meta);
+    const u64 block_host_address = published->host_address;
+    const u64 host_address_end = block_host_address + info.size;
+    code_cache->addHostPcLookup(host_address_end - 1, published);
 
     AddressCacheEntry& entry = state->getAddressCacheEntry(start_rip);
-    entry.host = block_meta.ret_stub ? block_meta.ret_stub : block_meta.host_address;
+    entry.host = block_host_address;
     entry.guest = address;
 
     // If other blocks were waiting for this block to be linked, link them now
     expirePendingLinks(address);
 
     if (g_config.gdb) {
-        size_t inst_count = block_meta.translation_sizes.size();
-        while (inst_count > 0 && block_meta.translation_sizes[inst_count - 1].x86_instruction_size == 0) {
+        const std::vector<TranslationSize>& translation_sizes = published->translation_sizes;
+        size_t inst_count = translation_sizes.size();
+        while (inst_count > 0 && translation_sizes[inst_count - 1].x86_instruction_size == 0) {
             inst_count--;
         }
         felix86_jit_block_t* gdb_block = GDBJIT::createBlock(inst_count);
-        u64 host_address = block_meta.host_address;
+        u64 host_address = block_host_address;
         u64 guest_address = start_rip;
         for (size_t i = 0; i < inst_count; i++) {
             ZydisDisassembledInstruction inst;
@@ -362,10 +432,10 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
             gdb_block->lines[i].line = 1 + i;
             gdb_block->lines[i].pc = host_address;
             guest_address += inst.info.length;
-            host_address += block_meta.translation_sizes[i].riscv_instructions_size;
+            host_address += translation_sizes[i].riscv_instructions_size;
         }
 
-        gdb_block->host_start = block_meta.host_address;
+        gdb_block->host_start = block_host_address;
         gdb_block->host_end = host_address_end;
         gdb_block->guest_address = start_rip;
         gdb_block->line_count = inst_count;
@@ -376,7 +446,7 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
 
     if (g_config.perf_blocks || g_config.perf_symbols || g_config.perf_jitdump) {
         std::string symbol;
-        size_t size = host_address_end - block_meta.host_address;
+        size_t size = host_address_end - block_host_address;
         if (g_config.perf_symbols) {
             if (!has_region(rip)) {
                 // Executed region not found, update the symbols
@@ -387,8 +457,8 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
         } else {
             symbol = fmt::format("block_0x{:x}", start_rip);
         }
-        g_process_globals.perf->addToFile(block_meta.host_address, size, symbol);
-        g_process_globals.perf->addCode(block_meta.host_address, size, symbol);
+        g_process_globals.perf->addToFile(block_host_address, size, symbol);
+        g_process_globals.perf->addCode(block_host_address, size, symbol);
     }
 
     if (g_config.perf_libs) {
@@ -398,11 +468,51 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
         }
 
         std::filesystem::path symbol = get_region(rip);
-        size_t size = host_address_end - block_meta.host_address;
-        g_process_globals.perf->addToFile(block_meta.host_address, size, "guest " + symbol.filename().string());
+        size_t size = host_address_end - block_host_address;
+        g_process_globals.perf->addToFile(block_host_address, size, "guest " + symbol.filename().string());
     }
 
-    return block_meta.host_address;
+    return block_host_address;
+}
+
+BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
+    info.riscv_code = (void*)getBlockStart();
+    info.size = (u64)as.GetCursorPointer() - getBlockStart();
+    info.guest_rip = compile_state.block_start_rip;
+    info.guest_rip_end = compile_state.scan_end;
+    info.mode32 = compile_state.mode32;
+    info.self_validating = compile_state.self_validating;
+
+    ASSERT(info.size >= 8); // At least 2 instructions, so that our unlinking logic works
+    ASSERT((getBlockStart() & (block_code_alignment - 1)) == 0);
+
+    u8* code = code_cache->copyBlock(info);
+    if (!code) {
+        clearCodeCache(ThreadState::Get());
+        code = code_cache->copyBlock(info);
+        ASSERT(code);
+    }
+
+    BlockMetadata* published = &getBlockMetadata(TaggedAddress::make(info.guest_rip, info.mode32));
+    published->host_address = (u64)code;
+    published->guest_address = info.guest_rip;
+    published->translation_sizes.assign(compile_state.translation_sizes.begin(), compile_state.translation_sizes.end());
+    published->dirty_upper_gprs.assign(compile_state.dirty_upper_gprs.begin(), compile_state.dirty_upper_gprs.end());
+    published->misc_info.self_validating = info.self_validating;
+    code_cache->addBlockToPages(published, info.guest_rip, info.guest_rip_end);
+
+    if (compile_state.track_smc && g_mapper->check_smc_trackers(info.guest_rip, protect_end - info.guest_rip, compile_state.smc_trackers)) {
+        code_cache->eraseBlocksInRange(info.guest_rip & ~0xFFFull, info.guest_rip_end,
+                                       [published](BlockMetadata* block) { return block == published; });
+        published->host_address = 0;
+        return nullptr;
+    }
+
+    linkPublishedBlock(published, info);
+
+    flush_icache((u64)code, (u64)code + info.size);
+
+    return published;
 }
 
 void Recompiler::insertSafepoint() {
@@ -419,6 +529,8 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     const u64 start_rip = rip;
     const bool is_single_step = isSingleStepping();
     compile_state.compiling = true;
+    compile_state.link_sites.clear();
+    compile_state.block_start_rip = start_rip;
 
     // When invalidating from other threads we need to do it in a single atomic instruction, thus block starts
     // need to be aligned to 4 bytes
@@ -433,6 +545,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     }
 
     ASSERT(((u64)as.GetCursorPointer() & 0x2) == 0);
+    compile_state.block_start = (u64)as.GetCursorPointer();
 
     compile_state.mode32 = mode32;
     compile_state.decoder_initialized = false; // TODO: don't invalidate if same mode32 as before
@@ -453,19 +566,20 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         setFlagMode(FlagMode::AlwaysEmit);
     }
 
-    block_meta.misc_info.self_validating = is_self_validating;
+    compile_state.self_validating = is_self_validating;
     if (is_self_validating && g_config.print_invalidations) {
         WARN("Compiling self-validating block at %lx", rip);
     }
     const bool track_smc = protect_end && !is_self_validating;
     u64 end_page = 0;
-    std::vector<u32> smc_trackers;
+    compile_state.track_smc = track_smc;
+    compile_state.smc_trackers.clear();
     if (track_smc) {
         if (*protect_end <= rip) {
             *protect_end = rip + 1;
         }
         end_page = (*protect_end - 1) & ~0xFFF;
-        smc_trackers = g_mapper->get_smc_trackers(rip, *protect_end - rip);
+        compile_state.smc_trackers = g_mapper->get_smc_trackers(rip, *protect_end - rip);
     }
 
     if (!is_self_validating) {
@@ -478,12 +592,12 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         return SequenceResult::Overran;
     }
 
-    block_meta.host_address = (u64)as.GetCursorPointer();
-    block_meta.guest_address = start_rip;
-    block_meta.translation_sizes.resize(compile_state.instructions.size());
-    compile_state.block_metadata = &block_meta;
+    ASSERT((u64)as.GetCursorPointer() == getBlockStart());
+    compile_state.translation_sizes.assign(compile_state.instructions.size(), TranslationSize{});
+    compile_state.dirty_upper_gprs.clear();
 
     resetBlockState(rip);
+    computeElidableZext32();
 
     bool ran_mmx_once = false;
 
@@ -492,10 +606,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     // TODO: insert safepoints within the block every N instructions, needs to flushx87 too
     insertSafepoint();
 
-    code_cache->addBlockToPages(&block_meta, start_rip, compile_state.scan_end);
-
-    if (track_smc && g_mapper->check_smc_trackers(start_rip, *protect_end - start_rip, smc_trackers)) {
-        compile_state.block_metadata = nullptr;
+    if (track_smc && g_mapper->check_smc_trackers(start_rip, *protect_end - start_rip, compile_state.smc_trackers)) {
         return SequenceResult::Modified;
     }
 
@@ -522,13 +633,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         }
 
         // Make sure we factor in the safepoint for the first instruction
-        u64 start_pc = compile_state.instruction_index == 0 ? block_meta.host_address : (u64)as.GetCursorPointer();
-
-        if (g_breakpoints.find(rip) != g_breakpoints.end()) {
-            u64 current_address = (u64)as.GetCursorPointer();
-            g_breakpoints[rip].push_back(current_address);
-            as.GetCodeBuffer().Emit32(0); // UNIMP instruction
-        }
+        u64 start_pc = compile_state.instruction_index == 0 ? getBlockStart() : (u64)as.GetCursorPointer();
 
         if (checkIfBreakpoint(rip)) {
             emitBreakpoint(rip, start_pc, instruction.length);
@@ -596,39 +701,41 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             flushX87();
         }
 
+        if (compile_state.block_state.dirty_upper_gprs) {
+            compile_state.dirty_upper_gprs.resize(compile_state.instructions.size());
+            compile_state.dirty_upper_gprs[compile_state.instruction_index] = compile_state.block_state.dirty_upper_gprs;
+        }
+
+        // Clean any 32-bit or 64-bit GPRs this instruction writes to
+        // We do it before the instruction compiles, thus if this instruction does elideZext32
+        // the dirty bit will not be cleared which would happen if we did it after it compiled
+        // We don't clear it from the dirty_upper_gprs array, because that's the signal state that
+        // needs to keep it as dirty in case we fault in this instruction
+        compile_state.block_state.dirty_upper_gprs &= ~compile_state.full_gpr_writes[compile_state.instruction_index];
         compileInstruction(instruction, operands, rip);
 
         rip += instruction.length;
 
         if (is_single_step && compile_state.compiling) {
             flushBlockState(rip);
-            if (compile_state.single_step_mode != SingleStepMode::None) {
-                as.SD(x0, 0, x0);
-                as.SLTIU(x0, x0, FELIX86_HINT_TF);
-                // Unreachable
-                as.C_UNDEF();
-                as.C_UNDEF();
-            } else {
-                // g_config.single_step
-                backToDispatcher(compile_state.mode32);
-            }
+            backToDispatcher(compile_state.mode32);
             stopCompiling();
         }
 
         u64 end_pc = (u64)as.GetCursorPointer();
         u64 size = end_pc - start_pc;
         ASSERT(instruction.length <= 15);
-        block_meta.translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction.length;
+        compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction.length;
         ASSERT(size < 1 << 12);
-        block_meta.translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
+        compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
 
         compile_state.instruction_index += 1;
 
         if (compile_state.skip_next) {
             u8 skipped_length = compile_state.instructions[compile_state.instruction_index].first.length;
             ASSERT(skipped_length <= 15);
-            block_meta.translation_sizes[compile_state.instruction_index].x86_instruction_size = skipped_length;
-            block_meta.translation_sizes[compile_state.instruction_index].riscv_instructions_size = 0;
+            compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = skipped_length;
+            compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = 0;
             rip += skipped_length;
             compile_state.instruction_index += 1;
             compile_state.skip_next = false;
@@ -647,7 +754,6 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 
     if (!compile_state.side_exits.empty()) {
         if (!emitSideExitStubs()) {
-            compile_state.block_metadata = nullptr;
             // Retry compilation. This should be rare
             return SequenceResult::SideExitOutOfRange;
         }
@@ -656,19 +762,18 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     resetScratch();
 
     if (g_config.optimization_pass && (g_config.always_tso || g_config.volatile_metadata) && !g_is_single_thread && !Extensions::TSO) {
-        Optimizer::native_pass((u8*)block_meta.host_address, (u64)as.GetCursorPointer() - block_meta.host_address);
+        Optimizer::native_pass((u8*)getBlockStart(), (u64)as.GetCursorPointer() - getBlockStart());
     }
 
-    compile_state.block_metadata = nullptr;
     compile_state.block_state.x87_state = x87State::Unknown; // we don't know what ThreadState::x87_state is at runtime
 
     if (is_self_validating) {
         ASSERT(rip > start_rip && rip - start_rip <= compile_state.self_validating_bytes.size());
         compile_state.self_validating_bytes.resize(rip - start_rip);
-        while ((u64)as.GetCursorPointer() & 0x7) {
+        while ((u64)as.GetCursorPointer() & 0x3) {
             as.GetCodeBuffer().Emit(u8(0));
         }
-        as.GetCodeBuffer().Emit<u64>(compile_state.self_validating_bytes.size());
+        as.GetCodeBuffer().Emit<u32>(compile_state.self_validating_bytes.size());
         as.Bind(&expected_bytes);
         for (u8 byte : compile_state.self_validating_bytes) {
             as.GetCodeBuffer().Emit(byte);
@@ -677,8 +782,6 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             as.GetCodeBuffer().Emit(u8(0));
         }
     }
-
-    flush_icache(block_meta.host_address, (u64)as.GetCursorPointer());
 
     return SequenceResult::Compiled;
 }
@@ -881,6 +984,13 @@ void Recompiler::resetBlockState(u64 rip) {
     compile_state.block_state.x87_state = x87State::Unknown; // we don't know what ThreadState::x87_state is at runtime
     compile_state.block_state.fsrm_sse = true;               // dispatcher loads SSE rounding mode as a default
     compile_state.block_state.v0_has_mask = false;
+    compile_state.block_state.dirty_upper_gprs = 0;
+    compile_state.block_state.zext = {};
+    if (compile_state.mode32 && !g_config.paranoid) {
+        // Zeroed on 32-bit mode entry
+        compile_state.block_state.zext.set(X86_REF_RSP - X86_REF_RAX, 32);
+    }
+
     // may change in a syscall to check for safepoints, or after a set amount of instructions in the future
     compile_state.block_state.ripreg_value = rip;
     compile_state.instruction_index = 0;
@@ -1288,27 +1398,158 @@ biscuit::GPR Recompiler::getGPRSigned(x86_ref_e ref, x86_size_e size, bool dont_
     }
 }
 
-bool Recompiler::isDirty32(biscuit::GPR reg, x86_size_e size) {
-    return size == X86_SIZE_DWORD && compile_state.mode32 && !ScratchAllocator::isScratch(reg);
-}
-
-biscuit::GPR Recompiler::zextIfDirty32(biscuit::GPR reg, x86_size_e size) {
-    if (!isDirty32(reg, size)) {
-        return reg;
+u8 Recompiler::knownZextWidth(x86_ref_e ref) {
+    if (ref < X86_REF_RAX || ref > X86_REF_R15) {
+        return 64;
     }
 
-    biscuit::GPR clean = scratch();
-    as.ZEXTW(clean, reg);
-    return clean;
+    return compile_state.block_state.zext.width(ref - X86_REF_RAX);
 }
 
-biscuit::GPR Recompiler::zextIfDirty32(biscuit::GPR reg, x86_size_e size, biscuit::GPR into) {
-    if (!isDirty32(reg, size)) {
-        return reg;
+u8 Recompiler::knownZextWidth(const ZydisDecodedOperand& operand) {
+    if (operand.type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        return operand.size;
     }
 
-    as.ZEXTW(into, reg);
-    return into;
+    if (operand.type != ZYDIS_OPERAND_TYPE_REGISTER || !isGPRClass(operand.reg.value)) {
+        return 64;
+    }
+
+    return knownZextWidth(zydisToRef(operand.reg.value));
+}
+
+bool Recompiler::isKnownZext(x86_ref_e ref, x86_size_e size) {
+    return size != X86_SIZE_BYTE_HIGH && knownZextWidth(ref) <= getBitSize(size);
+}
+
+void Recompiler::markGPR(x86_ref_e ref, x86_size_e size, u8 known_width) {
+    if (ref < X86_REF_RAX || ref > X86_REF_R15 || g_config.paranoid) {
+        return;
+    }
+
+    int index = ref - X86_REF_RAX;
+    ZextFacts& facts = compile_state.block_state.zext;
+    switch (size) {
+    case X86_SIZE_BYTE: {
+        // This doesn't lower the width as a byte write in x86 preserves the upper bits
+        break;
+    }
+    case X86_SIZE_BYTE_HIGH:
+    case X86_SIZE_WORD: {
+        // If width was marked at 8 we raise it to 16, otherwise leave as is
+        facts.set(index, std::max<u8>(facts.width(index), 16));
+        break;
+    }
+    case X86_SIZE_DWORD: {
+        // Here a known_width that's less than 32 could lower this register's width
+        // For example, on mov eax, 0xFF we know that eax holds a value that fits in 8 bits,
+        // so then on getGPR of al, it won't use a ZEXT.B
+        facts.set(index, std::min<u8>(known_width, 32));
+        break;
+    }
+    case X86_SIZE_QWORD: {
+        // Same as above
+        facts.set(index, known_width);
+        break;
+    }
+    default: {
+        UNREACHABLE();
+        break;
+    }
+    }
+}
+
+void Recompiler::markGPR(const ZydisDecodedOperand* operand, u8 known_width) {
+    if (operand->type == ZYDIS_OPERAND_TYPE_REGISTER) {
+        markGPR(zydisToRef(operand->reg.value), zydisToSize(operand->reg.value), known_width);
+    }
+}
+
+// When an instruction could take two separate paths, such as in BSF, we join the old width with the new width
+// For example, BSF will set the register to a small value that fits in 8 bits, or leave the register untouched
+// So if the register was -1ull, we can't just mark it as 8-bit width, because if source was zero it would be untouched
+// and the true width would be 64. So we join it with what the width was initially
+void Recompiler::markGPRJoin(x86_ref_e ref, u8 old_width) {
+    if (ref < X86_REF_RAX || ref > X86_REF_R15) {
+        return;
+    }
+
+    ZextFacts& facts = compile_state.block_state.zext;
+    facts.set(ref - X86_REF_RAX, std::max<u8>(facts.width(ref - X86_REF_RAX), old_width));
+}
+
+void Recompiler::computeElidableZext32() {
+    const size_t count = compile_state.instructions.size();
+    compile_state.elidable_zext32.assign(count, 0);
+    compile_state.full_gpr_writes.assign(count, 0xFFFF);
+    if (g_config.paranoid) {
+        return;
+    }
+
+    u16 upper_live = 0xFFFF;
+    for (size_t i = count; i-- > 0;) {
+        auto& [instruction, operands] = compile_state.instructions[i];
+        if (!readsOnlyLowHalfOf32BitOperands(instruction, operands)) {
+            upper_live = 0xFFFF;
+            continue;
+        }
+
+        bool lea32 = instruction.mnemonic == ZYDIS_MNEMONIC_LEA && instruction.operand_width == 32;
+        u16 defs = 0;
+        u16 defs32 = 0;
+        u16 uses = 0;
+        for (int j = 0; j < instruction.operand_count; j++) {
+            const ZydisDecodedOperand& operand = operands[j];
+            if (operand.type == ZYDIS_OPERAND_TYPE_MEMORY && !lea32) {
+                for (ZydisRegister reg : {operand.mem.base, operand.mem.index}) {
+                    if (isGPRClass(reg)) {
+                        uses |= 1 << (zydisToRef(reg) - X86_REF_RAX);
+                    }
+                }
+                continue;
+            }
+
+            if (operand.type != ZYDIS_OPERAND_TYPE_REGISTER) {
+                continue;
+            }
+
+            ZydisRegisterClass reg_class = ZydisRegisterGetClass(operand.reg.value);
+            if (reg_class != ZYDIS_REGCLASS_GPR32 && reg_class != ZYDIS_REGCLASS_GPR64) {
+                continue;
+            }
+
+            u16 bit = 1 << (zydisToRef(operand.reg.value) - X86_REF_RAX);
+            if (reg_class == ZYDIS_REGCLASS_GPR64 && (operand.actions & ZYDIS_OPERAND_ACTION_MASK_READ)) {
+                uses |= bit;
+            }
+
+            if (isAlwaysWritten(instruction, operand, j)) {
+                defs |= bit;
+                if (reg_class == ZYDIS_REGCLASS_GPR32) {
+                    defs32 |= bit;
+                }
+            }
+        }
+
+        compile_state.elidable_zext32[i] = defs32 & ~upper_live;
+        compile_state.full_gpr_writes[i] = defs;
+        upper_live = (upper_live & ~defs) | uses;
+    }
+}
+
+bool Recompiler::elideZext32(x86_ref_e ref) {
+    if (ref < X86_REF_RAX || ref > X86_REF_R15 || compile_state.instruction_index >= compile_state.elidable_zext32.size()) {
+        return false;
+    }
+
+    u16 bit = 1 << (ref - X86_REF_RAX);
+    if (!(compile_state.elidable_zext32[compile_state.instruction_index] & bit)) {
+        return false;
+    }
+
+    compile_state.block_state.zext.set(ref - X86_REF_RAX, 64);
+    compile_state.block_state.dirty_upper_gprs |= bit;
+    return true;
 }
 
 biscuit::GPR Recompiler::getGPRSigned(const ZydisDecodedOperand* operand, bool dont_sext32) {
@@ -1392,6 +1633,15 @@ void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
     int i = getBreakpointIndex(rip);
     ASSERT(i != -1);
 
+    for (int ref = X86_REF_RAX; ref <= X86_REF_R15; ref++) {
+        u16 bit = 1 << (ref - X86_REF_RAX);
+        if (compile_state.block_state.dirty_upper_gprs & bit) {
+            biscuit::GPR reg = Allocations::allocatedGPR((x86_ref_e)ref);
+            as.ZEXTW(reg, reg);
+            compile_state.block_state.dirty_upper_gprs &= ~bit;
+        }
+    }
+
     writebackState();
     as.MV(a0, Allocations::threadStatePointer());
     as.LI(a1, rip);
@@ -1403,8 +1653,8 @@ void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
 
     u64 size = (u64)as.GetCursorPointer() - start_pc;
     ASSERT(size < 1 << 12);
-    compile_state.block_metadata->translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction_length;
-    compile_state.block_metadata->translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
+    compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction_length;
+    compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
 }
 
 biscuit::FPR Recompiler::getElementFPR(ZydisDecodedOperand* operand, x86_size_e size, int element) {
@@ -1485,7 +1735,7 @@ biscuit::GPR Recompiler::getGPR(x86_ref_e ref, x86_size_e size) {
         return gpr16;
     }
     case X86_SIZE_DWORD: {
-        if (!compile_state.mode32 || g_config.paranoid) {
+        if (!isKnownZext(ref, size)) {
             // Need to zext and store in scratch
             biscuit::GPR gpr32 = scratch();
             zext(gpr32, gpr, X86_SIZE_DWORD);
@@ -1533,28 +1783,41 @@ biscuit::Vec Recompiler::getVec(x86_ref_e ref) {
     return vec;
 }
 
-void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, bool zexted) {
+void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 known_width) {
     switch (size) {
     case X86_SIZE_BYTE: {
+        markGPR(ref, size, known_width);
+        if (isKnownZext(ref, size)) {
+            // If ref is 8-bit sized, there's no upper bits to preserve. So we can just and/mv it
+            // instead of ORing it to place
+            biscuit::GPR dest = Allocations::allocatedGPR(ref);
+            if (known_width > 8) {
+                as.ANDI(dest, reg, 0xFF);
+            } else if (dest != reg) {
+                as.MV(dest, reg);
+            }
+            break;
+        }
         ASSERT(reg != Allocations::allocatedGPR(ref));
         biscuit::GPR dest = getGPR(ref, X86_SIZE_QWORD);
         biscuit::GPR gpr8 = reg;
-        if (!zexted) {
+        if (known_width > 8) {
             gpr8 = scratch();
             as.ANDI(gpr8, reg, 0xff);
         }
         as.ANDI(dest, dest, ~0xff);
         as.OR(dest, dest, gpr8);
-        if (!zexted) {
+        if (known_width > 8) {
             popScratch();
         }
         break;
     }
     case X86_SIZE_BYTE_HIGH: {
+        markGPR(ref, size, known_width);
         ASSERT(reg != Allocations::allocatedGPR(ref));
         biscuit::GPR dest = getGPR(ref, X86_SIZE_QWORD);
         biscuit::GPR gpr8 = reg;
-        if (!zexted) {
+        if (known_width > 8) {
             gpr8 = scratch();
             as.ANDI(gpr8, reg, 0xFF);
         }
@@ -1562,35 +1825,49 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, bool z
         as.ANDI(dest, dest, ~0xFF);
         as.OR(dest, dest, gpr8);
         as.RORI(dest, dest, 56);
-        if (!zexted) {
+        if (known_width > 8) {
             popScratch();
         }
         break;
     }
     case X86_SIZE_WORD: {
+        markGPR(ref, size, known_width);
+        if (isKnownZext(ref, size)) {
+            // Same as X86_SIZE_BYTE
+            biscuit::GPR dest = Allocations::allocatedGPR(ref);
+            if (known_width > 16) {
+                as.ZEXTH(dest, reg);
+            } else if (dest != reg) {
+                as.MV(dest, reg);
+            }
+            break;
+        }
         ASSERT(reg != Allocations::allocatedGPR(ref));
         biscuit::GPR dest = getGPR(ref, X86_SIZE_QWORD);
         biscuit::GPR gpr16 = reg;
-        if (!zexted) {
+        if (known_width > 16) {
             gpr16 = scratch();
             as.ZEXTH(gpr16, reg);
         }
-        as.SRLI(dest, dest, 16);
-        as.SLLI(dest, dest, 16);
-        as.OR(dest, dest, gpr16);
-        if (!zexted) {
+        insertLow16(dest, gpr16);
+        if (known_width > 16) {
             popScratch();
         }
         break;
     }
     case X86_SIZE_DWORD: {
         biscuit::GPR dest = Allocations::allocatedGPR(ref); // don't need to load as the entire register is overwritten
-        // TODO: in 32-bit mode we prob don't need to zero extend and we can do the same as 64-bit movs
-        as.ZEXTW(dest, reg);
+        markGPR(ref, size, known_width);
+        if (known_width > 32 && !elideZext32(ref)) {
+            as.ZEXTW(dest, reg);
+        } else if (dest != reg) {
+            as.MV(dest, reg);
+        }
         break;
     }
     case X86_SIZE_QWORD: {
         biscuit::GPR dest = Allocations::allocatedGPR(ref); // don't need to load as the entire register is overwritten
+        markGPR(ref, size, known_width);
         if (dest != reg)
             as.MV(dest, reg);
         break;
@@ -1639,12 +1916,12 @@ void Recompiler::setVec(x86_ref_e ref, biscuit::Vec vec) {
     }
 }
 
-void Recompiler::setGPR(const ZydisDecodedOperand* operand, biscuit::GPR reg) {
+void Recompiler::setGPR(const ZydisDecodedOperand* operand, biscuit::GPR reg, u8 known_width) {
     switch (operand->type) {
     case ZYDIS_OPERAND_TYPE_REGISTER: {
         x86_ref_e ref = zydisToRef(operand->reg.value);
         x86_size_e size = zydisToSize(operand->reg.value);
-        setGPR(ref, size, reg);
+        setGPR(ref, size, reg, known_width);
         break;
     }
     case ZYDIS_OPERAND_TYPE_MEMORY: {
@@ -1820,12 +2097,15 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
         *offset = 0;
     }
 
-    if (compile_state.cached_lea_operand == operand) {
+    if (compile_state.cached_lea_operand == operand && (offset || compile_state.cached_lea_offset == 0)) {
         ASSERT(compile_state.cached_lea_operand->mem.base == operand->mem.base);
         ASSERT(compile_state.cached_lea_operand->mem.index == operand->mem.index);
         ASSERT(compile_state.cached_lea_operand->mem.scale == operand->mem.scale);
         ASSERT(compile_state.cached_lea_operand->mem.disp.value == operand->mem.disp.value);
         ASSERT(compile_state.cached_lea_operand->mem.segment == operand->mem.segment);
+        if (offset) {
+            *offset = compile_state.cached_lea_offset;
+        }
         return compile_state.cached_lea;
     }
 
@@ -1837,30 +2117,36 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     ASSERT(!has_segment || compile_state.mode32 || operand->mem.segment == ZYDIS_REGISTER_FS || operand->mem.segment == ZYDIS_REGISTER_GS);
     i64 disp = operand->mem.disp.value;
     bool addressing32 = compile_state.mode32 || (compile_state.instruction->attributes & ZYDIS_ATTRIB_HAS_ADDRESSSIZE);
-    bool fold_disp =
-        offset && disp != 0 && IsValidSigned12BitImm(disp) && !has_segment && !g_config.paranoid && (g_config.no_address_overflow || !addressing32);
+    bool rip_relative = operand->mem.base == ZYDIS_REGISTER_RIP || operand->mem.base == ZYDIS_REGISTER_EIP;
+    bool can_fold = offset && disp != 0 && !has_segment && !g_config.paranoid && (g_config.no_address_overflow || !addressing32);
+    bool fold_disp = can_fold && IsValidSigned12BitImm(disp);
     if (fold_disp) {
         *offset = disp;
         disp = 0;
+    } else if (can_fold && !rip_relative) {
+        i64 low = (i64)((u64)disp << 52) >> 52;
+        i64 high = disp - low;
+        if (low != 0 && high >= INT32_MIN && high <= INT32_MAX) {
+            fold_disp = true;
+            *offset = low;
+            disp = high;
+        }
     }
     bool has_disp = disp != 0;
-
-    bool rip_relative = operand->mem.base == ZYDIS_REGISTER_RIP || operand->mem.base == ZYDIS_REGISTER_EIP;
     if (!use_temp && forced_dst == x0 && !has_segment && !has_disp && !rip_relative) {
         if (has_base && !has_index) {
-            return zextIfDirty32(getGPR(operand->mem.base), zydisToSize(operand->mem.base));
+            return getGPR(operand->mem.base);
         }
 
         if (!has_base && has_index && operand->mem.scale == 1) {
-            return zextIfDirty32(getGPR(operand->mem.index), zydisToSize(operand->mem.index));
+            return getGPR(operand->mem.index);
         }
     }
 
     biscuit::GPR address = forced_dst == x0 ? scratch() : forced_dst;
-    if (!fold_disp) {
-        compile_state.cached_lea = address;
-        compile_state.cached_lea_operand = operand;
-    }
+    compile_state.cached_lea = address;
+    compile_state.cached_lea_operand = operand;
+    compile_state.cached_lea_offset = fold_disp ? *offset : 0;
 
     biscuit::GPR base, index;
 
@@ -1965,6 +2251,10 @@ void Recompiler::writebackState() {
 void Recompiler::restoreState() {
     const ScratchAllocator saved_scratches = compile_state.scratches;
     resetVectorState();
+    compile_state.block_state.zext = {};
+    if (compile_state.mode32 && !g_config.paranoid && !(compile_state.block_state.dirty_upper_gprs & (1 << (X86_REF_RSP - X86_REF_RAX)))) {
+        compile_state.block_state.zext.set(X86_REF_RSP - X86_REF_RAX, 32);
+    }
 
     CommonEmit::restoreGuestState(as, compile_state.scratches, compile_state.block_state.fsrm_sse);
 
@@ -1974,44 +2264,52 @@ void Recompiler::restoreState() {
     compile_state.scratches = saved_scratches;
 }
 
+void Recompiler::addPendingLink(u8* link_location, TaggedAddress target, bool return_hint) {
+    pending_links[target].push_back(encodePendingLink(link_location, return_hint));
+}
+
+u64 Recompiler::encodePendingLink(u8* link_location, bool return_hint) {
+    // The top 7 bits are used as flags.
+    u64 link = (u64)link_location & (((u64)1 << 57) - 1);
+    if (return_hint)
+        link |= (u64)PendingLinkFlags::HasReturnHint;
+    return link;
+}
+
+int Recompiler::dispatcherHandlerOffset(bool mode32, bool skip_lookup) {
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+    if (skip_lookup) {
+        return offsetof(felix86_frame, compile_next_skip_address_cache_ptr);
+    }
+    return mode32 ? offsetof(felix86_frame, compile_next_32_handler_ptr) : offsetof(felix86_frame, compile_next_handler_ptr);
+#pragma GCC diagnostic pop
+}
+
 void Recompiler::backToDispatcher(bool mode32, bool return_hint, bool skip_lookup) {
     OptimizationGuard guard(as, optimization_guard_counter);
     const bool is_single_step = compile_state.single_step_mode != SingleStepMode::None;
-    const CodeCachePointers& pointers = code_cache->getPointers();
-    const u64 compile_next = mode32 ? pointers.compile_next_32 : pointers.compile_next;
-    const u64 handler = skip_lookup ? pointers.compile_next_skip_address_cache : compile_next;
     if (compile_state.compiling && is_single_step) {
         as.SD(x0, 0, x0);
         as.SLTIU(x0, x0, FELIX86_HINT_TF);
         // Unreachable
-        as.C_UNDEF();
-        as.C_UNDEF();
-    } else if (!relocatable) {
-        const u64 offset = handler - (u64)as.GetCursorPointer();
-        ASSERT(IsValid2GBImm(offset));
-        const auto hi20 = static_cast<int32_t>(((static_cast<uint32_t>(offset) + 0x800) >> 12) & 0xFFFFF);
-        const auto lo12 = static_cast<int32_t>(offset << 20) >> 20;
-        ASSERT(ScratchAllocator::isScratch(t6));
-        as.AUIPC(t6, hi20);
-        if (return_hint)
-            as.JALR(x1, lo12, t6);
-        else
-            as.JALR(t5, lo12, t6); // t5 is used to mark a link location, see invalidateAt
     } else {
-        ASSERT(ScratchAllocator::isScratch(t6));
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winvalid-offsetof"
-        int offset = mode32 ? offsetof(felix86_frame, compile_next_32_handler_ptr) : offsetof(felix86_frame, compile_next_handler_ptr);
-        if (skip_lookup)
-            as.LD(t6, offsetof(felix86_frame, compile_next_skip_address_cache_ptr), sp);
-        else
-            as.LD(t6, offset, sp);
-#pragma GCC diagnostic pop
-        if (return_hint)
-            as.JALR(x1, 0, t6);
-        else
-            as.JALR(t5, 0, t6);
+        emitDispatcherExit(as, mode32, return_hint, skip_lookup);
     }
+}
+
+void Recompiler::emitDispatcherExit(Assembler& as, bool mode32, bool return_hint, bool skip_lookup) {
+    ASSERT(ScratchAllocator::isScratch(t6));
+    as.LD(t6, dispatcherHandlerOffset(mode32, skip_lookup), sp);
+    if (return_hint)
+        as.JALR(x1, 0, t6);
+    else
+        as.JALR(t5, 0, t6); // t5 is used to mark a link location, see invalidateAt
+}
+
+void Recompiler::writeDispatcherExit(u8* location, bool mode32, bool return_hint, bool skip_lookup) {
+    Assembler patcher(location, 2 * sizeof(u32));
+    emitDispatcherExit(patcher, mode32, return_hint, skip_lookup);
 }
 
 void Recompiler::enterDispatcher(ThreadState* state) {
@@ -2410,14 +2708,14 @@ bool Recompiler::shouldEmitFlag(u64 rip, x86_ref_e ref) {
     return compile_state.flag_access.getFlagsNeeded(rip, mask) != 0;
 }
 
-bool Recompiler::anyFlagNeededAfter(u64 rip) {
+bool Recompiler::anyFlagNeededAfter(u64 rip, ZydisAccessedFlagsMask mask) {
     if (flag_mode == FlagMode::AlwaysEmit || g_config.single_step) {
         return true;
     } else if (flag_mode == FlagMode::NeverEmit) {
         return false;
     }
 
-    return compile_state.flag_access.getFlagsNeededAfterInstruction(rip, ALL_CPUFLAGS) != 0;
+    return compile_state.flag_access.getFlagsNeededAfterInstruction(rip, mask) != 0;
 }
 
 void Recompiler::updateOverflowSub(biscuit::GPR lhs, biscuit::GPR rhs, biscuit::GPR result, x86_size_e size_e) {
@@ -2530,25 +2828,13 @@ void Recompiler::updateAuxiliarySbb(biscuit::GPR lhs, biscuit::GPR rhs, biscuit:
 
 void Recompiler::updateCarryAdd(biscuit::GPR lhs, biscuit::GPR result, x86_size_e size) {
     biscuit::GPR cf = flag(X86_REF_CF);
-    biscuit::GPR clean_lhs = zextIfDirty32(lhs, size);
     zext(cf, result, size);
-    as.SLTU(cf, cf, clean_lhs);
-    if (clean_lhs != lhs) {
-        popScratch();
-    }
+    as.SLTU(cf, cf, lhs);
 }
 
-void Recompiler::updateCarrySub(biscuit::GPR lhs, biscuit::GPR rhs, x86_size_e size) {
+void Recompiler::updateCarrySub(biscuit::GPR lhs, biscuit::GPR rhs) {
     biscuit::GPR cf = flag(X86_REF_CF);
-    biscuit::GPR clean_lhs = zextIfDirty32(lhs, size);
-    biscuit::GPR clean_rhs = zextIfDirty32(rhs, size);
-    as.SLTU(cf, clean_lhs, clean_rhs);
-    if (clean_rhs != rhs) {
-        popScratch();
-    }
-    if (clean_lhs != lhs) {
-        popScratch();
-    }
+    as.SLTU(cf, lhs, rhs);
 }
 
 void Recompiler::updateCarryAdc(biscuit::GPR lhs, biscuit::GPR result, biscuit::GPR result_2, x86_size_e size) {
@@ -2556,12 +2842,8 @@ void Recompiler::updateCarryAdc(biscuit::GPR lhs, biscuit::GPR result, biscuit::
     biscuit::GPR temp = scratch();
     zext(temp, result_2, size);
     as.SLTU(temp, temp, cf);
-    biscuit::GPR clean_lhs = zextIfDirty32(lhs, size);
     zext(cf, result, size);
-    as.SLTU(cf, cf, clean_lhs);
-    if (clean_lhs != lhs) {
-        popScratch();
-    }
+    as.SLTU(cf, cf, lhs);
     as.OR(cf, cf, temp);
     popScratch();
 }
@@ -2706,51 +2988,53 @@ void Recompiler::jumpAndLink(TaggedAddress address, bool return_link, bool skip_
         return;
     }
 
+    alignLinkSite();
+
     u8* start = as.GetCursorPointer();
-    if (!blockExists(address)) {
-        u64 link_me = (u64)as.GetCursorPointer();
-        backToDispatcher(mode32, return_link, skip_lookup);
-
-        // The top 7 bits are used as flags.
-        link_me &= ((u64)1 << 57) - 1;
-        if (return_link)
-            link_me |= (u64)PendingLinkFlags::HasReturnHint;
-        pending_links[address].push_back(link_me);
-    } else {
-        auto& target_meta = getBlockMetadata(address);
-        u64 target = target_meta.host_address;
-
-        u64 offset = target - (u64)as.GetCursorPointer();
-        if (IsValidJTypeImm(offset - 4)) {
-            if (offset - 4 == 4) {
-                as.AUIPC(t5, 0);
-                // Point t5 where the JAL would point
-                as.ADDI(t5, t5, 8);
-            } else {
-                as.NOP();
-                if (return_link)
-                    as.JAL(x1, offset - 4);
-                else
-                    as.JAL(t5, offset - 4);
-            }
-        } else {
-            // Too far for a regular jump, use AUIPC+JR
-            ASSERT(IsValid2GBImm(offset));
-            const auto hi20 = static_cast<int32_t>(((static_cast<uint32_t>(offset) + 0x800) >> 12) & 0xFFFFF);
-            const auto lo12 = static_cast<int32_t>(offset << 20) >> 20;
-
-            ASSERT(ScratchAllocator::isScratch(t4));
-            ASSERT(ScratchAllocator::isScratch(t5));
-            as.AUIPC(t4, hi20);
-            if (return_link)
-                as.JALR(x1, lo12, t4);
-            else
-                as.JALR(t5, lo12, t4);
-        }
-    }
+    const ptrdiff_t start_offset = as.GetCodeBuffer().GetCursorOffset();
+    ASSERT(isInStagingBuffer(start));
+    LinkSite& site = compile_state.link_sites.emplace_back();
+    site.offset = (u64)start - getBlockStart();
+    site.return_hint = return_link;
+    site.target = address;
+    backToDispatcher(mode32, return_link, skip_lookup);
 
     // These jumps are always 2 instructions to keep consistent when backpatching is needed
-    ASSERT(as.GetCursorPointer() - start == 2 * 4);
+    ASSERT(as.GetCodeBuffer().GetCursorOffset() - start_offset == 2 * 4);
+}
+
+void Recompiler::writeDirectLink(u8* location, u64 target, bool return_link) {
+    Assembler as(location, 2 * sizeof(u32));
+    const ptrdiff_t start_offset = as.GetCodeBuffer().GetCursorOffset();
+    u64 offset = target - (u64)location;
+    if (IsValidJTypeImm(offset - 4)) {
+        if (offset - 4 == 4) {
+            as.AUIPC(t5, 0);
+            // Point t5 where the JAL would point
+            as.ADDI(t5, t5, 8);
+        } else {
+            as.NOP();
+            if (return_link)
+                as.JAL(x1, offset - 4);
+            else
+                as.JAL(t5, offset - 4);
+        }
+    } else {
+        // Too far for a regular jump, use AUIPC+JR
+        ASSERT(IsValid2GBImm(offset));
+        const auto hi20 = static_cast<int32_t>(((static_cast<uint32_t>(offset) + 0x800) >> 12) & 0xFFFFF);
+        const auto lo12 = static_cast<int32_t>(offset << 20) >> 20;
+
+        ASSERT(ScratchAllocator::isScratch(t4));
+        ASSERT(ScratchAllocator::isScratch(t5));
+        as.AUIPC(t4, hi20);
+        if (return_link)
+            as.JALR(x1, lo12, t4);
+        else
+            as.JALR(t5, lo12, t4);
+    }
+
+    ASSERT(as.GetCodeBuffer().GetCursorOffset() - start_offset == 2 * 4);
 }
 
 template <typename Target>
@@ -2790,9 +3074,9 @@ void Recompiler::jumpAndLinkConditional(biscuit::GPR condition, u64 rip_true, u6
 void Recompiler::jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true, u64 rip_false) {
     OptimizationGuard guard(as, optimization_guard_counter);
     constexpr i64 max_instr_space = 80;
-    i64 host_offset = compile_state.block_metadata->host_address - (u64)as.GetCursorPointer();
+    i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
     // Check if it is branch to self
-    if (rip_true == compile_state.block_metadata->guest_address && host_offset > -4096 + max_instr_space) {
+    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space) {
         biscuit::GPR ripreg = Allocations::RIP();
         as.MV(t5, x0);
         ASSERT(lhs != t5 && rhs != t5);
@@ -2806,7 +3090,7 @@ void Recompiler::jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscu
             }
             setCurrentRipregValue(rip_true);
         }
-        i64 host_offset = compile_state.block_metadata->host_address - (u64)as.GetCursorPointer();
+        i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
         ASSERT(IsValidBTypeImm(host_offset)); // max_instr_space should guarantee it
         emitBranch(as, cond, lhs, rhs, (i32)host_offset);
 
@@ -2852,8 +3136,8 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
     }
 
     constexpr i64 max_instr_space = 80;
-    i64 host_offset = compile_state.block_metadata->host_address - (u64)as.GetCursorPointer();
-    if (rip_true == compile_state.block_metadata->guest_address && host_offset > -4096 + max_instr_space) {
+    i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
+    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space) {
         biscuit::GPR ripreg = Allocations::RIP();
         as.MV(t5, x0);
         ASSERT(lhs != t5 && rhs != t5);
@@ -2865,7 +3149,7 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
             }
             setCurrentRipregValue(compile_state.mode32 ? (u32)rip_true : rip_true);
         }
-        host_offset = compile_state.block_metadata->host_address - (u64)as.GetCursorPointer();
+        host_offset = getBlockStart() - (u64)as.GetCursorPointer();
         ASSERT(IsValidBTypeImm(host_offset));
         emitBranch(as, cond, lhs, rhs, (i32)host_offset);
         return;
@@ -3004,6 +3288,25 @@ bool Recompiler::canCompileSpeculatively(const ZydisDecodedInstruction& instruct
     return true;
 }
 
+void Recompiler::linkPublishedBlock(const BlockMetadata* metadata, const PublishInfo& info) {
+    if (compile_state.link_sites.empty()) {
+        return;
+    }
+
+    u8* code = (u8*)metadata->host_address;
+    for (const LinkSite& site : compile_state.link_sites) {
+        ASSERT(site.offset + 2 * sizeof(u32) <= info.size);
+        u8* link_location = code + site.offset;
+        ASSERT(((u64)link_location & 0x3) == 0);
+        if (!blockExists(site.target)) {
+            addPendingLink(link_location, site.target, site.return_hint);
+            continue;
+        }
+
+        writeDirectLink(link_location, getBlockMetadata(site.target).host_address, site.return_hint);
+    }
+}
+
 void Recompiler::expirePendingLinks(TaggedAddress address) {
     if (relocatable) {
         return;
@@ -3020,16 +3323,14 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
         return;
     }
 
+    const u64 target = getBlockMetadata(address).host_address;
     auto& links = it->second;
     for (uintptr_t link : links) {
         bool has_return_hint = link & (u64)PendingLinkFlags::HasReturnHint;
 
         intptr_t signed_link = link;
         u8* link_addr = (u8*)((signed_link << 7) >> 7);
-        u8* cursor = as.GetCursorPointer();
-        as.SetCursorPointer(link_addr);
-        jumpAndLink(address, has_return_hint);
-        as.SetCursorPointer(cursor);
+        writeDirectLink(link_addr, target, has_return_hint);
 
         u64 addr = (u64)link_addr;
         if (addr < min) {
@@ -3139,6 +3440,36 @@ void Recompiler::ori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
         biscuit::GPR reg = scratch();
         as.LI(reg, imm);
         as.OR(dst, src, reg);
+        popScratch();
+    }
+}
+
+void Recompiler::insertLow16(biscuit::GPR dest, biscuit::GPR value16) {
+    if (!compile_state.scratches.hasScratch()) {
+        as.SRLI(dest, dest, 16);
+        as.SLLI(dest, dest, 16);
+        as.OR(dest, dest, value16);
+        return;
+    }
+
+    biscuit::GPR mask = scratch();
+    as.LUI(mask, 0xFFFF0);
+    as.AND(dest, dest, mask);
+    as.OR(dest, dest, value16);
+    popScratch();
+}
+
+void Recompiler::xori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
+    if (imm == 0 && dst == src) {
+        return;
+    }
+
+    if ((i64)imm >= -2048 && (i64)imm < 2048) {
+        as.XORI(dst, src, imm);
+    } else {
+        biscuit::GPR reg = scratch();
+        as.LI(reg, imm);
+        as.XOR(dst, src, reg);
         popScratch();
     }
 }
@@ -3409,17 +3740,9 @@ x86_size_e Recompiler::zydisToSize(ZyanU8 size) {
     }
 }
 
-void Recompiler::repPrologue(Label* loop_end, biscuit::GPR rcx, x86_size_e address_width) {
+void Recompiler::repPrologue(Label* loop_end, biscuit::GPR rcx) {
     // Signal handling would get tricky if we had to account for this looping mess of an instruction
-    if (isDirty32(rcx, address_width)) {
-        biscuit::GPR count = scratch();
-        as.ZEXTW(count, rcx);
-        as.BEQZ(count, loop_end);
-        popScratch();
-        as.ZEXTW(rcx, rcx);
-    } else {
-        as.BEQZ(rcx, loop_end);
-    }
+    as.BEQZ(rcx, loop_end);
 }
 
 void Recompiler::repEpilogue(Label* loop_body, biscuit::GPR rcx) {
@@ -3729,7 +4052,7 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
     Label loop, mismatch, valid;
     as.MV(address_block, Allocations::RIP());
     as.LILabel(address_bytes, expected_bytes);
-    as.LD(remaining, -8, address_bytes);
+    as.LWU(remaining, -4, address_bytes);
     as.Bind(&loop);
     as.VSETVLI(count, remaining, SEW::E8, LMUL::M2);
     as.VLE8(block_bytes, address_block);
@@ -3744,7 +4067,7 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
     as.J(&loop);
 
     as.Bind(&mismatch);
-    const i64 offset = (i64)(compile_state.block_metadata->host_address + 4) - (i64)as.GetCursorPointer();
+    const i64 offset = (i64)(getBlockStart() + 4) - (i64)as.GetCursorPointer();
     ASSERT(IsValid2GBImm(offset));
     const auto hi20 = static_cast<int32_t>(((static_cast<uint32_t>(offset) + 0x800) >> 12) & 0xFFFFF);
     const auto lo12 = static_cast<int32_t>(offset << 20) >> 20;
@@ -3865,6 +4188,31 @@ void Recompiler::switchToX87() {
     popScratch();
 
     compile_state.block_state.x87_state = x87State::x87;
+}
+
+void Recompiler::storeReturnTarget(biscuit::GPR return_address, u64 return_rip, biscuit::Label* return_target, bool mode32) {
+    static_assert(address_cache_offset % sizeof(AddressCacheEntry) == 0);
+    static_assert(sizeof(AddressCacheEntry) == 16 && offsetof(AddressCacheEntry, host) == 0 && offsetof(AddressCacheEntry, guest) == 8);
+    OptimizationGuard guard(as, optimization_guard_counter);
+    const u64 index = return_rip & ((1ull << address_cache_bits) - 1);
+    const i64 offset = (i64)(index * sizeof(AddressCacheEntry)) - (i64)address_cache_offset;
+    const i32 lo12 = (i32)(((offset & 0xFFF) ^ 0x800) - 0x800);
+    const i64 hi = offset - lo12;
+    ASSERT(lo12 + 8 <= 2047 && (hi & 0xFFF) == 0 && IsValid2GBImm(hi));
+    biscuit::GPR entry = scratch();
+    biscuit::GPR value = scratch();
+    as.LUI(entry, (u32)((hi >> 12) & 0xFFFFF));
+    as.ADD(entry, entry, Allocations::threadStatePointer());
+    as.LILabel(value, return_target);
+    as.SD(value, lo12, entry);
+    if (mode32) {
+        as.NOT(value, return_address);
+        as.SD(value, lo12 + 8, entry);
+    } else {
+        as.SD(return_address, lo12 + 8, entry);
+    }
+    popScratch();
+    popScratch();
 }
 
 void Recompiler::addressCacheLookup(biscuit::GPR guest_address, void on_hit(Assembler&, biscuit::GPR), bool mode32, bool use_ra) {

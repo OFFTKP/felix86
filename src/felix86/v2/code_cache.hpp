@@ -12,16 +12,33 @@
 #define FELIX86_HINT_NOT_EXEC 0xec
 #define FELIX86_ERESTARTNOINTR 513
 
-using InterruptibleSyscallFunc = u64 (*)(u64* effective_deferred_signals, u64 nr, u64 arg1, u64 arg2, u64 arg3, u64 arg4, u64 arg5, u64 arg6);
-
-struct ThreadState;
-struct felix86_frame;
+constexpr static u64 block_code_alignment = 4;
 
 struct TranslationSize {
     u16 x86_instruction_size : 4;
     u16 riscv_instructions_size : 12;
 };
 static_assert(sizeof(TranslationSize) == sizeof(u16));
+
+struct LinkSite {
+    u32 offset;
+    bool return_hint;
+    TaggedAddress target;
+};
+
+struct PublishInfo {
+    void* riscv_code;
+    u64 size;
+    u64 guest_rip;
+    u64 guest_rip_end;
+    bool mode32;
+    bool self_validating;
+};
+
+using InterruptibleSyscallFunc = u64 (*)(u64* effective_deferred_signals, u64 nr, u64 arg1, u64 arg2, u64 arg3, u64 arg4, u64 arg5, u64 arg6);
+
+struct ThreadState;
+struct felix86_frame;
 
 enum class PendingLinkFlags : u64 {
     HasReturnHint = 0x8000'0000'0000'0000,
@@ -33,14 +50,7 @@ struct BlockMetadata {
     // This gives us a count of x86 instructions per block, the size of each instruction
     // and the size of the risc-v instructions used to translate it
     std::vector<TranslationSize> translation_sizes{};
-    // We always end blocks on CALL. This is because some games (e.g. Celeste) may include garbage or
-    // unmapped pages if we don't end sequences on CALL. Since we want to do the CALL/RET optimization,
-    // and the hardware RSB needs to match the return address, but we can't continue scanning after the call,
-    // we place a jumpAndLink after the CALL, and populate the address cache with it. But if the address cache
-    // entry of the return block gets evicted, the next return misses and the dispatcher re-inserts an entry.
-    // When the block would get recompiled the address cache entry would point to the new block and RSB prediction
-    // would fail. We want RSB to succeed and to not compile past the CALL, so this is our compromise.
-    u64 ret_stub{};
+    std::vector<u16> dirty_upper_gprs{};
     union {
         struct {
             // How many times this block was recompiled. After smc_threshold it will no longer protect the page
@@ -96,9 +106,11 @@ struct CodeCache {
 
     u64 getBlockAreaSize() const;
 
-    u8* getMappedEnd() const;
+    bool isInUsedArea(u64 pc) const {
+        return pc >= (u64)getBlockArea() && pc < (u64)cursor;
+    }
 
-    bool grow();
+    u8* copyBlock(const PublishInfo& info);
 
     BlockMetadata& getBlockMetadata(TaggedAddress address) {
         return block_metadata[address];
@@ -132,10 +144,15 @@ struct CodeCache {
     void clear();
 
 private:
+    u8* getMappedEnd() const;
+
+    bool grow();
+
     u8* mapping_start{};
     void* reservation_base{};
     u64 reservation_size{};
     u64 size_index = 0;
+    u8* cursor{};
     CodeCachePointers pointers{};
 
     std::unordered_map<TaggedAddress, BlockMetadata> block_metadata{};

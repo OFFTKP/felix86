@@ -37,14 +37,15 @@ static void from_json(const ordered_json& j, Instruction& p) {
 }
 
 static void gen_many(Recompiler& rec, const std::string& name, nlohmann::ordered_json& json, void (*func)(Xbyak::CodeGenerator&)) {
+    rec.rewindStagingBuffer();
     rec.setVectorState(SEW::E1024, 0);
     Xbyak::CodeGenerator x;
     auto x86_start = x.getCurr();
     func(x);
 
-    auto bisc = rec.getEndOfCodeCache();
     rec.compileSequence(false, (u64)x86_start, nullptr);
-    auto after = rec.getEndOfCodeCache();
+    auto bisc = (u8*)rec.getBlockStart();
+    auto after = rec.getCursor();
     int count = 0;
     Instruction inst;
     for (int i = 0; i < after - bisc;) {
@@ -74,10 +75,11 @@ static void gen_sequence(Recompiler& rec, nlohmann::ordered_json& json, const ch
     int status = pclose(pipe);
     ASSERT_MSG(status == 0 && !bytes.empty(), "nasm failed for %s", name);
 
+    rec.rewindStagingBuffer();
     rec.setVectorState(SEW::E1024, 0);
-    auto bisc = rec.getEndOfCodeCache();
     rec.compileSequence(mode32, (u64)bytes.data(), nullptr);
-    auto after = rec.getEndOfCodeCache();
+    auto bisc = (u8*)rec.getBlockStart();
+    auto after = rec.getCursor();
     int count = 0;
     Instruction inst;
     for (int i = 0; i < after - bisc;) {
@@ -103,6 +105,8 @@ static void gen(Recompiler& rec, nlohmann::ordered_json& json, void (*func)(Xbya
         ZydisDecoderEnableMode(&zydis, ZYDIS_DECODER_MODE_AMD_BRANCHES, ZYAN_TRUE);
     }
 
+    rec.rewindStagingBuffer();
+    rec.resetBlockState(0);
     // Set bogus vector state so we see the vector state changes
     rec.setVectorState(SEW::E1024, 0);
     rec.setFlagMode(flags ? FlagMode::AlwaysEmit : FlagMode::NeverEmit);
@@ -113,7 +117,7 @@ static void gen(Recompiler& rec, nlohmann::ordered_json& json, void (*func)(Xbya
     auto x86_start = x.getCurr();
     func(x);
     auto x86_end = x.getCurr();
-    auto bisc = rec.getEndOfCodeCache();
+    auto bisc = rec.getCursor();
     ZydisDecodedInstruction zinstruction;
     ZydisDecodedOperand zoperands[10];
     u64 rip = (u64)x86_start;
@@ -124,7 +128,7 @@ static void gen(Recompiler& rec, nlohmann::ordered_json& json, void (*func)(Xbya
     rec.resetScratch();
     rec.flushX87();
     rec.flushPushpop();
-    auto after = rec.getEndOfCodeCache();
+    auto after = rec.getCursor();
     int count = 0;
     Instruction inst;
     std::string bytes;
@@ -388,6 +392,13 @@ int main() {
             GEN_Group1(mov);
             GEN(mov(rax, qword[rdi + 128]));
             GEN(mov(qword[rdi + 128], 1));
+            GEN(mov(rax, qword[rdi + 0x12345]));
+            GEN(mov(qword[rdi + 0x12345], rax));
+            GEN(add(qword[rdi + 0x12345], rdx));
+            GEN(mov(eax, dword[rdi + 0x1800]));
+            GEN(mov(eax, dword[rdi + 0x7ffff800]));
+            GEN(mov(eax, dword[r13 * 4 + 0x925ee0]));
+            GEN(add(eax, dword[r13 * 4 + 0x925ee0]));
             GEN(div(dl));
             GEN(div(dh));
             GEN(div(dx));
@@ -419,7 +430,14 @@ int main() {
             GEN(lea(rax, ptr[rdi + 4 * rsi]));
             GEN(lea(rax, ptr[rdi + 4 * rsi + 0x40]));
             GEN(lea(rax, ptr[rdi + 4 * rsi + 0x12345678]));
+            GEN(lea(rsi, ptr[rsi + rsi * 4]));
+            GEN(lea(esi, ptr[rsi + 0x1]));
+            GEN(lea(rdi, ptr[rdi + 4 * rsi + 0x40]));
+            GEN(lea(rsi, ptr[rdi + 4 * rsi + 0x40]));
+            GEN(lea(rdi, ptr[rdi + 0x12345678]));
             GEN(cmovo(rcx, rbx));
+            GEN(cmovo(cx, bx));
+            GEN(cmovnp(cx, word[rdi]));
             GEN(cmovno(rcx, rbx));
             GEN(cmovb(rcx, rbx));
             GEN(cmovnb(rcx, rbx));
@@ -570,6 +588,7 @@ int main() {
             GEN(movsx(eax, word[rdi]));
             GEN(movsx(rax, byte[rdi]));
             GEN(movsx(rax, word[rdi]));
+            GEN(movsx(di, byte[rbx + rsi + 0x2c00800]));
             GEN(leave());
             GEN(bswap(ecx));
             GEN(bswap(rcx));

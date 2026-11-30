@@ -77,7 +77,7 @@ static void SetCmpFlags(u64 rip, Recompiler& rec, Assembler& as, biscuit::GPR ds
         } else {
             test = src;
         }
-        rec.updateCarrySub(dst, test, size);
+        rec.updateCarrySub(dst, test);
         rec.popScratch();
     }
 
@@ -141,11 +141,21 @@ static void CMOV(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstructio
         src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
     else
         src = rec.getGPR(&operands[1]);
-    biscuit::GPR result = rec.scratch();
-    if (instruction.operand_width == 64) {
-        // Write directly to dst to save a move
-        result = dst;
+    if (instruction.operand_width == 16) {
+        biscuit::GPR diff = rec.scratch();
+        as.XOR(diff, dst, src);
+        as.ZEXTH(diff, diff);
+        if (needs_invert) {
+            as.CZERO_NEZ(diff, diff, cond);
+        } else {
+            as.CZERO_EQZ(diff, diff, cond);
+        }
+        as.XOR(dst, dst, diff);
+        rec.markGPR(&operands[0]);
+        return;
     }
+    // Write directly to dst to save a move
+    biscuit::GPR result = dst;
 
     biscuit::GPR tmp1 = rec.scratch();
     biscuit::GPR tmp2 = rec.scratch();
@@ -156,7 +166,7 @@ static void CMOV(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstructio
     as.CZERO_EQZ(tmp2, src, cond);
     as.OR(result, tmp1, tmp2);
 
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, std::max(rec.knownZextWidth(operands[0]), rec.knownZextWidth(operands[1])));
 }
 
 static void JCC(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, BranchCond cond,
@@ -354,6 +364,13 @@ static std::optional<FusedJcc> getFusedJcc(ZydisMnemonic jump_mnemonic, ZydisMne
     }
 }
 
+static biscuit::GPR getCompareGPR(Recompiler& rec, ZydisDecodedOperand* operand) {
+    if (operand->type == ZYDIS_OPERAND_TYPE_REGISTER && rec.isKnownZext(rec.zydisToRef(operand->reg.value), rec.zydisToSize(operand->reg.value))) {
+        return rec.getGPR(operand, X86_SIZE_QWORD);
+    }
+    return rec.getGPR(operand);
+}
+
 static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands, ZydisMnemonic flag_mnemonic, const FusedJcc& fused,
                              biscuit::GPR& lhs, biscuit::GPR& rhs) {
     bool is_test = flag_mnemonic == ZYDIS_MNEMONIC_TEST;
@@ -391,9 +408,9 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
             }
             lhs = result;
         } else {
-            lhs = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+            lhs = getCompareGPR(rec, &operands[0]);
             if (!same_register) {
-                biscuit::GPR src = rec.getGPR(&operands[1]);
+                biscuit::GPR src = getCompareGPR(rec, &operands[1]);
                 biscuit::GPR result = rec.scratch();
                 as.AND(result, lhs, src);
                 lhs = result;
@@ -414,10 +431,12 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
         biscuit::GPR full = rec.getGPR(ref, X86_SIZE_QWORD);
         if (size == X86_SIZE_QWORD) {
             rec.addi(full, full, imm);
+            rec.markGPR(ref, size);
             lhs = full;
         } else if (size == X86_SIZE_DWORD) {
             rec.addi(full, full, imm);
             as.ZEXTW(full, full);
+            rec.markGPR(ref, size, 32);
             lhs = full;
         } else {
             biscuit::GPR result = rec.scratch();
@@ -428,11 +447,11 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
                 rec.addi(result, full, imm);
             }
             rec.zext(result, result, size);
-            rec.setGPR(ref, size, result, true);
+            rec.setGPR(ref, size, result, rec.getBitSize(size));
             lhs = result;
         }
     } else if (fused.kind == FusedCompare::Equal) {
-        lhs = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+        lhs = getCompareGPR(rec, &operands[0]);
         if (is_imm) {
             u64 imm = rec.zextImmediate(operands[1].imm.value.u, operands[0].size);
             if (imm != 0) {
@@ -448,11 +467,11 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
         } else if (same_register) {
             lhs = x0;
         } else {
-            rhs = rec.zextIfDirty32(rec.getGPR(&operands[1]), size);
+            rhs = getCompareGPR(rec, &operands[1]);
         }
     } else {
         bool is_signed = fused.kind == FusedCompare::Signed;
-        lhs = is_signed ? rec.getGPRSigned(&operands[0], false) : rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+        lhs = is_signed ? rec.getGPRSigned(&operands[0], false) : getCompareGPR(rec, &operands[0]);
         if (is_imm) {
             u64 imm = is_signed ? rec.sextImmediate(operands[1].imm.value.u, operands[0].size)
                                 : rec.zextImmediate(operands[1].imm.value.u, operands[0].size);
@@ -463,7 +482,7 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
         } else if (same_register) {
             rhs = lhs;
         } else {
-            rhs = is_signed ? rec.getGPRSigned(&operands[1], false) : rec.zextIfDirty32(rec.getGPR(&operands[1]), size);
+            rhs = is_signed ? rec.getGPRSigned(&operands[1], false) : getCompareGPR(rec, &operands[1]);
         }
 
         if (is_sub) {
@@ -482,6 +501,15 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
     if (fused.swap) {
         std::swap(lhs, rhs);
     }
+}
+
+static ZydisAccessedFlagsMask flagsWritten(const ZydisDecodedInstruction& instruction) {
+    if (!instruction.cpu_flags) {
+        return ALL_CPUFLAGS;
+    }
+
+    const ZydisAccessedFlags* flags = instruction.cpu_flags;
+    return (flags->modified | flags->set_0 | flags->set_1 | flags->undefined) & ALL_CPUFLAGS;
 }
 
 static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands) {
@@ -510,7 +538,7 @@ static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecod
     }
 
     u64 next_rip = rip + instruction.length;
-    if (rec.anyFlagNeededAfter(next_rip)) {
+    if (rec.anyFlagNeededAfter(next_rip, flagsWritten(instruction))) {
         return false;
     }
 
@@ -659,7 +687,7 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     }
 
     u64 next_rip = rip + instruction.length;
-    if (rec.anyFlagNeededAfter(next_rip)) {
+    if (rec.anyFlagNeededAfter(next_rip, flagsWritten(instruction))) {
         return false;
     }
 
@@ -718,7 +746,7 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     if (consumer->is_cmov) {
         CMOV(rec, rip, as, *next_instruction, next_operands, value, inverted);
     } else {
-        rec.setGPR(&next_operands[0], value);
+        rec.setGPR(&next_operands[0], value, 8);
     }
     rec.skipNext();
     return true;
@@ -791,11 +819,28 @@ enum CmpPredicate {
     TRUE_US = 0x1F,
 };
 
+static void OP_noflags_destmem_srcreg(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands,
+                                      void (Assembler::*func)(biscuit::GPR, biscuit::GPR, biscuit::GPR)) {
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
+    biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
+    if (rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH) {
+        biscuit::GPR shifted = rec.scratch();
+        as.SRLI(shifted, src, 8);
+        (as.*func)(dst, dst, shifted);
+        rec.popScratch();
+    } else {
+        (as.*func)(dst, dst, src);
+    }
+    rec.setGPR(&operands[0], dst);
+}
+
 static void OP_noflags_destreg(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands,
                                void (Assembler::*func64)(biscuit::GPR, biscuit::GPR, biscuit::GPR),
-                               void (Assembler::*func32)(biscuit::GPR, biscuit::GPR, biscuit::GPR)) {
+                               void (Assembler::*func32)(biscuit::GPR, biscuit::GPR, biscuit::GPR), bool preserves_zext = false) {
     biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR src;
+    x86_size_e result_size = X86_SIZE_QWORD;
+    u8 width = 64;
     if (operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
         src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
     } else {
@@ -843,7 +888,8 @@ static void OP_noflags_destreg(Recompiler& rec, u64 rip, Assembler& as, ZydisDec
     }
     case 32: {
         (as.*func32)(dst, dst, src);
-        rec.zext(dst, dst, X86_SIZE_DWORD);
+        result_size = X86_SIZE_DWORD;
+        width = preserves_zext ? std::max(rec.knownZextWidth(operands[0]), rec.knownZextWidth(operands[1])) : 64;
         break;
     }
     case 64: {
@@ -852,7 +898,10 @@ static void OP_noflags_destreg(Recompiler& rec, u64 rip, Assembler& as, ZydisDec
     }
     }
 
-    rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, dst);
+    if (instruction.operand_width < 32) {
+        width = std::max<u8>(rec.knownZextWidth(operands[0]), rec.zydisToSize(operands[0].reg.value) == X86_SIZE_BYTE ? 8 : 16);
+    }
+    rec.setGPR(rec.zydisToRef(operands[0].reg.value), result_size, dst, width);
 }
 
 static void OP_noflags_destreg_srcimm(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands,
@@ -861,6 +910,7 @@ static void OP_noflags_destreg_srcimm(Recompiler& rec, u64 rip, Assembler& as, Z
                                       void (Assembler::*func64)(biscuit::GPR, biscuit::GPR, biscuit::GPR), int32_t src_imm) {
     biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     ASSERT(IsValidSigned12BitImm(src_imm));
+    x86_size_e result_size = X86_SIZE_QWORD;
     switch (instruction.operand_width) {
     case 8: {
         // https://news.ycombinator.com/item?id=41364904 :)
@@ -892,7 +942,7 @@ static void OP_noflags_destreg_srcimm(Recompiler& rec, u64 rip, Assembler& as, Z
     }
     case 32: {
         (as.*func32_i)(dst, dst, src_imm);
-        rec.zext(dst, dst, X86_SIZE_DWORD);
+        result_size = X86_SIZE_DWORD;
         break;
     }
     case 64: {
@@ -901,7 +951,11 @@ static void OP_noflags_destreg_srcimm(Recompiler& rec, u64 rip, Assembler& as, Z
     }
     }
 
-    rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, dst);
+    u8 width = 64;
+    if (instruction.operand_width < 32) {
+        width = std::max<u8>(rec.knownZextWidth(operands[0]), rec.zydisToSize(operands[0].reg.value) == X86_SIZE_BYTE ? 8 : 16);
+    }
+    rec.setGPR(rec.zydisToRef(operands[0].reg.value), result_size, dst, width);
 }
 
 static void SHIFT_noflags(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands,
@@ -1057,21 +1111,27 @@ FAST_HANDLE(MOV) {
         }
         }
         as.LHU(seg, offset, Allocations::threadStatePointer());
-        rec.setGPR(&operands[0], seg);
+        rec.setGPR(&operands[0], seg, 16);
     } else {
         bool reg_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER;
         bool not_same = rec.zydisToRef(operands[0].reg.value) != rec.zydisToRef(operands[1].reg.value);
         bool mem_reg = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER;
         bool reg_mem = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY;
-        if (not_same && reg_reg) {
+        if (!not_same && reg_reg && operands[0].reg.value == operands[1].reg.value) {
+            if (operands[0].size == 32) {
+                rec.setGPR(&operands[0], rec.getGPR(&operands[0], X86_SIZE_QWORD), rec.knownZextWidth(operands[0]));
+            }
+        } else if (not_same && reg_reg) {
             // Save a mask by doing it this way
             biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
+            u8 src_width = rec.knownZextWidth(operands[1]);
             if (rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH) {
                 biscuit::GPR temp = rec.scratch();
                 as.SRLI(temp, src, 8);
                 src = temp;
+                src_width = 64;
             }
-            rec.setGPR(&operands[0], src);
+            rec.setGPR(&operands[0], src, src_width);
         } else if (mem_reg) {
             // Save a mask by doing it this way
             biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
@@ -1083,19 +1143,10 @@ FAST_HANDLE(MOV) {
             rec.setGPR(&operands[0], src);
         } else if (reg_mem) {
             switch (operands[0].size) {
-            case 8: {
-                biscuit::GPR src = rec.getGPR(&operands[1]);
-                rec.setGPR(&operands[0], src);
-                break;
-            }
+            case 8:
             case 16: {
-                // Saves a ZEXT doing it this way
-                biscuit::GPR tmp = rec.scratch();
-                biscuit::GPR dst = Allocations::allocatedGPR(rec.zydisToRef(operands[0].reg.value));
                 biscuit::GPR src = rec.getGPR(&operands[1]);
-                as.SRLI(tmp, dst, 16);
-                as.SLLI(tmp, tmp, 16);
-                as.OR(dst, tmp, src);
+                rec.setGPR(&operands[0], src, operands[0].size);
                 break;
             }
             case 32:
@@ -1104,6 +1155,7 @@ FAST_HANDLE(MOV) {
                 i64 offset;
                 biscuit::GPR address = rec.leaOffset(&operands[1], offset);
                 rec.readMemory(dst, address, offset, rec.zydisToSize(operands[0].size));
+                rec.setGPR(&operands[0], dst, operands[0].size);
                 break;
             }
             default: {
@@ -1115,6 +1167,7 @@ FAST_HANDLE(MOV) {
             biscuit::GPR dst = Allocations::allocatedGPR(rec.zydisToRef(operands[0].reg.value));
             u64 value = operands[0].size == 32 ? (u64)(u32)operands[1].imm.value.u : (u64)operands[1].imm.value.s;
             as.LI(dst, value);
+            rec.setGPR(&operands[0], dst, value < 0x100 ? 8 : value < 0x10000 ? 16 : value <= 0xFFFFFFFFull ? 32 : 64);
         } else {
             biscuit::GPR src = rec.getGPR(&operands[1]);
             rec.setGPR(&operands[0], src);
@@ -1163,8 +1216,15 @@ FAST_HANDLE(ADD) {
         return OP_noflags_destreg(rec, rip, as, instruction, operands, &Assembler::ADD, &Assembler::ADDW);
     }
 
+    if (!needs_any_flag && operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+        !(instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK)) {
+        return OP_noflags_destmem_srcreg(rec, as, operands, &Assembler::ADD);
+    }
+
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR src = rec.getGPR(&operands[1]);
+    bool src_raw = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].size == 32;
+    bool dst_raw = dst_reg && operands[0].size == 32;
+    biscuit::GPR src = src_raw ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
     biscuit::GPR dst;
 
     bool writeback = true;
@@ -1311,14 +1371,19 @@ FAST_HANDLE(ADD) {
             WARN("Atomic ADD with 8-bit operands encountered");
         }
 
-        dst = rec.getGPR(&operands[0]);
+        dst = dst_raw ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
         as.ADD(result, dst, src);
     }
 
     x86_size_e size = rec.getSize(&operands[0]);
 
     if (needs_cf) {
-        rec.updateCarryAdd(dst, result, size);
+        biscuit::GPR carry_lhs = dst;
+        if (dst_raw && !rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), X86_SIZE_DWORD)) {
+            carry_lhs = rec.scratch();
+            as.ZEXTW(carry_lhs, dst);
+        }
+        rec.updateCarryAdd(carry_lhs, result, size);
     }
 
     if (needs_pf) {
@@ -1376,6 +1441,11 @@ FAST_HANDLE(SUB) {
         }
         // We can do it faster if we don't need to calculate flags
         return OP_noflags_destreg(rec, rip, as, instruction, operands, &Assembler::SUB, &Assembler::SUBW);
+    }
+
+    if (!needs_any_flag && operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+        !(instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK)) {
+        return OP_noflags_destmem_srcreg(rec, as, operands, &Assembler::SUB);
     }
 
     biscuit::GPR result = rec.scratch();
@@ -1625,12 +1695,11 @@ FAST_HANDLE(SBB) {
         biscuit::GPR cf = rec.flag(X86_REF_CF);
         rec.zext(scratch, result, size);
         as.SLTU(scratch, scratch, cf);
-        biscuit::GPR clean_dst = rec.zextIfDirty32(dst, size);
         if (operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && size != X86_SIZE_QWORD) {
             rec.zext(cf, src, size);
-            as.SLTU(cf, clean_dst, cf);
+            as.SLTU(cf, dst, cf);
         } else {
-            as.SLTU(cf, clean_dst, rec.zextIfDirty32(src, size));
+            as.SLTU(cf, dst, src);
         }
         as.OR(cf, cf, scratch);
         rec.popScratch();
@@ -1731,7 +1800,21 @@ FAST_HANDLE(CMP) {
     SetCmpFlags(rip, rec, as, dst, src, result, size, operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && size != X86_SIZE_QWORD);
 }
 
-FAST_HANDLE(OR_reg) {
+static void OrXor_reg(Recompiler& rec, Assembler& as, u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool is_xor) {
+    auto op = [&](biscuit::GPR rd, biscuit::GPR rs1, biscuit::GPR rs2) {
+        if (is_xor) {
+            as.XOR(rd, rs1, rs2);
+        } else {
+            as.OR(rd, rs1, rs2);
+        }
+    };
+    auto opi = [&](biscuit::GPR rd, biscuit::GPR rs1, u64 imm) {
+        if (is_xor) {
+            rec.xori(rd, rs1, imm);
+        } else {
+            rec.ori(rd, rs1, imm);
+        }
+    };
     x86_size_e size = rec.getSize(&operands[0]);
     biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR src;
@@ -1761,10 +1844,11 @@ FAST_HANDLE(OR_reg) {
             }
         }
         if (is_immediate) {
-            rec.ori(dst, dst, immediate_zext);
+            opi(dst, dst, immediate_zext);
         } else {
-            as.OR(dst, dst, src);
+            op(dst, dst, src);
         }
+        rec.markGPR(&operands[0]);
         break;
     }
     case 16: {
@@ -1772,10 +1856,11 @@ FAST_HANDLE(OR_reg) {
             src = rec.getGPR(&operands[1]);
         }
         if (is_immediate) {
-            rec.ori(dst, dst, immediate_zext);
+            opi(dst, dst, immediate_zext);
         } else {
-            as.OR(dst, dst, src);
+            op(dst, dst, src);
         }
+        rec.markGPR(&operands[0]);
         break;
     }
     case 32: {
@@ -1784,20 +1869,22 @@ FAST_HANDLE(OR_reg) {
             // for trash to be in upper bits since it gets zero extended right after.
             // This is not the case with 8/16 bits since we need to preserve the upper bits.
             immediate_zext = rec.sextImmediate(rec.getImmediate(&operands[1]), operands[0].size);
-            biscuit::GPR temp = rec.scratch();
-            rec.ori(temp, dst, immediate_zext);
-            rec.zext(dst, temp, X86_SIZE_DWORD);
+            opi(dst, dst, immediate_zext);
+            u8 width = (i64)immediate_zext < 0 ? 64 : std::max<u8>(rec.knownZextWidth(operands[0]), std::bit_width(immediate_zext));
+            rec.setGPR(&operands[0], dst, width);
         } else {
-            as.OR(dst, dst, src);
-            rec.zext(dst, dst, X86_SIZE_DWORD);
+            op(dst, dst, src);
+            rec.setGPR(&operands[0], dst, std::max(rec.knownZextWidth(operands[0]), rec.knownZextWidth(operands[1])));
         }
         break;
     }
     case 64: {
         if (is_immediate) {
-            rec.ori(dst, dst, immediate_zext);
+            opi(dst, dst, immediate_zext);
+            rec.markGPR(&operands[0]);
         } else {
-            as.OR(dst, dst, src);
+            op(dst, dst, src);
+            rec.markGPR(&operands[0], std::max(rec.knownZextWidth(operands[0]), rec.knownZextWidth(operands[1])));
         }
         break;
     }
@@ -1813,7 +1900,7 @@ FAST_HANDLE(OR_reg) {
     }
 
     biscuit::GPR result = dst;
-    if (size == X86_SIZE_BYTE_HIGH) {
+    if (size == X86_SIZE_BYTE_HIGH && (needs_pf || needs_zf || needs_sf)) {
         result = rec.scratch();
         as.SRLI(result, dst, 8);
     }
@@ -1823,7 +1910,7 @@ FAST_HANDLE(OR_reg) {
     }
 
     if (needs_zf) {
-        if (size == X86_SIZE_DWORD) {
+        if (size == X86_SIZE_DWORD && rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), X86_SIZE_DWORD)) {
             rec.updateZero(result, X86_SIZE_QWORD); // don't zero extend, it's already zero extended
         } else {
             rec.updateZero(result, size);
@@ -1843,7 +1930,49 @@ FAST_HANDLE(OR_reg) {
     }
 }
 
-FAST_HANDLE(OR_mem) {
+static void OrXor_mem(Recompiler& rec, Assembler& as, u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool is_xor) {
+    auto op = [&](biscuit::GPR rd, biscuit::GPR rs1, biscuit::GPR rs2) {
+        if (is_xor) {
+            as.XOR(rd, rs1, rs2);
+        } else {
+            as.OR(rd, rs1, rs2);
+        }
+    };
+    auto opi = [&](biscuit::GPR rd, biscuit::GPR rs1, u64 imm) {
+        if (is_xor) {
+            rec.xori(rd, rs1, imm);
+        } else {
+            rec.ori(rd, rs1, imm);
+        }
+    };
+    auto amo_b = [&](biscuit::GPR rd, biscuit::GPR rs2, biscuit::GPR rs1) {
+        if (is_xor) {
+            as.AMOXOR_B(Ordering::AQRL, rd, rs2, rs1);
+        } else {
+            as.AMOOR_B(Ordering::AQRL, rd, rs2, rs1);
+        }
+    };
+    auto amo_h = [&](biscuit::GPR rd, biscuit::GPR rs2, biscuit::GPR rs1) {
+        if (is_xor) {
+            as.AMOXOR_H(Ordering::AQRL, rd, rs2, rs1);
+        } else {
+            as.AMOOR_H(Ordering::AQRL, rd, rs2, rs1);
+        }
+    };
+    auto amo_w = [&](biscuit::GPR rd, biscuit::GPR rs2, biscuit::GPR rs1) {
+        if (is_xor) {
+            as.AMOXOR_W(Ordering::AQRL, rd, rs2, rs1);
+        } else {
+            as.AMOOR_W(Ordering::AQRL, rd, rs2, rs1);
+        }
+    };
+    auto amo_d = [&](biscuit::GPR rd, biscuit::GPR rs2, biscuit::GPR rs1) {
+        if (is_xor) {
+            as.AMOXOR_D(Ordering::AQRL, rd, rs2, rs1);
+        } else {
+            as.AMOOR_D(Ordering::AQRL, rd, rs2, rs1);
+        }
+    };
     bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
     bool needs_pf = rec.shouldEmitFlag(rip, X86_REF_PF);
     bool needs_zf = rec.shouldEmitFlag(rip, X86_REF_ZF);
@@ -1851,15 +1980,20 @@ FAST_HANDLE(OR_mem) {
     bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF);
     bool needs_any_flag = needs_cf || needs_of || needs_pf || needs_sf || needs_zf;
     bool needs_atomic = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && (instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK);
+    if (!needs_any_flag && !needs_atomic && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
+        return OP_noflags_destmem_srcreg(rec, as, operands, is_xor ? &Assembler::XOR : &Assembler::OR);
+    }
+
     biscuit::GPR dst = rec.scratch();
     biscuit::GPR result = rec.scratch();
     if (needs_atomic) {
-        biscuit::GPR src = rec.getGPR(&operands[1]);
-        biscuit::GPR address = rec.lea(&operands[0]);
+        bool src_raw = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && rec.getSize(&operands[1]) != X86_SIZE_BYTE_HIGH;
+        biscuit::GPR src = src_raw ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
+        biscuit::GPR address = rec.lea(&operands[0], false);
         switch (operands[0].size) {
         case 8: {
             if (Extensions::Zabha) {
-                as.AMOOR_B(Ordering::AQRL, dst, src, address);
+                amo_b(dst, src, address);
                 rec.zext(dst, dst, X86_SIZE_BYTE);
             } else {
                 biscuit::GPR masked_address = rec.scratch();
@@ -1870,7 +2004,7 @@ FAST_HANDLE(OR_mem) {
                 as.SLLI(shifted_address, address, 3);
                 rec.zext(shifted_src, src, X86_SIZE_BYTE);
                 as.SLLW(shifted_src, shifted_src, shifted_address);
-                as.AMOOR_W(Ordering::AQRL, dst, shifted_src, masked_address);
+                amo_w(dst, shifted_src, masked_address);
                 as.SRLW(dst, dst, shifted_address);
                 rec.zext(dst, dst, X86_SIZE_BYTE);
 
@@ -1883,7 +2017,7 @@ FAST_HANDLE(OR_mem) {
         }
         case 16: {
             if (Extensions::Zabha) {
-                as.AMOOR_H(Ordering::AQRL, dst, src, address);
+                amo_h(dst, src, address);
                 rec.zext(dst, dst, X86_SIZE_WORD);
             } else {
                 biscuit::Label good_alignment, end;
@@ -1900,7 +2034,7 @@ FAST_HANDLE(OR_mem) {
                 as.AMOADD_D(Ordering::AQRL, x0, dst, masked_address);
                 as.FENCETSO();
                 as.LHU(dst, 0, address);
-                as.OR(shifted_src, dst, src);
+                op(shifted_src, dst, src);
                 as.SH(shifted_src, 0, address);
                 as.FENCETSO();
                 as.J(&end);
@@ -1910,7 +2044,7 @@ FAST_HANDLE(OR_mem) {
                 as.SLLI(shifted_address, address, 3);
                 rec.zext(shifted_src, src, X86_SIZE_WORD);
                 as.SLLW(shifted_src, shifted_src, shifted_address);
-                as.AMOOR_W(Ordering::AQRL, dst, shifted_src, masked_address);
+                amo_w(dst, shifted_src, masked_address);
                 as.SRLW(dst, dst, shifted_address);
                 rec.zext(dst, dst, X86_SIZE_WORD);
 
@@ -1924,27 +2058,26 @@ FAST_HANDLE(OR_mem) {
             break;
         }
         case 32: {
-            as.AMOOR_W(Ordering::AQRL, dst, src, address);
+            amo_w(dst, src, address);
             // TODO: probably remove this and other zexts in OR, as dst value doesn't matter in flag calculation and result gets sign extended
-            rec.zext(dst, dst, X86_SIZE_DWORD);
             rec.setLockHandled();
             break;
         }
         case 64: {
-            as.AMOOR_D(Ordering::AQRL, dst, src, address);
+            amo_d(dst, src, address);
             rec.setLockHandled();
             break;
         }
         }
 
         if (needs_any_flag) {
-            as.OR(result, dst, src);
+            op(result, dst, src);
         }
     } else {
         biscuit::GPR address = rec.lea(&operands[0], false);
         rec.readMemory(dst, address, 0, rec.getSize(&operands[0]));
         if (operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
-            rec.ori(result, dst, rec.getImmediate(&operands[1]));
+            opi(result, dst, rec.getImmediate(&operands[1]));
         } else if (operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
             biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
             if (rec.getSize(&operands[1]) == X86_SIZE_BYTE_HIGH) {
@@ -1952,7 +2085,7 @@ FAST_HANDLE(OR_mem) {
                 as.SRLI(temp, src, 8);
                 src = temp;
             }
-            as.OR(result, src, dst);
+            op(result, src, dst);
         } else {
             UNREACHABLE();
         }
@@ -1989,9 +2122,9 @@ FAST_HANDLE(OR) {
     bool dst_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER;
     bool dst_mem = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY;
     if (dst_reg) {
-        return fast_OR_reg(rec, as, state);
+        return OrXor_reg(rec, as, rip, instruction, operands, false);
     } else if (dst_mem) {
-        return fast_OR_mem(rec, as, state);
+        return OrXor_mem(rec, as, rip, instruction, operands, false);
     } else {
         UNREACHABLE();
     }
@@ -2003,7 +2136,7 @@ FAST_HANDLE(XOR) {
     // Optimize this common case since xor is used to zero out a register frequently
     if ((size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
         operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[0].reg.value == operands[1].reg.value) {
-        rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, x0);
+        rec.setGPR(&operands[0], x0, 8);
 
         if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
             rec.clearFlag(X86_REF_CF);
@@ -2031,78 +2164,12 @@ FAST_HANDLE(XOR) {
         return;
     }
 
-    bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
-    bool needs_pf = rec.shouldEmitFlag(rip, X86_REF_PF);
-    bool needs_zf = rec.shouldEmitFlag(rip, X86_REF_ZF);
-    bool needs_sf = rec.shouldEmitFlag(rip, X86_REF_SF);
-    bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF);
-    bool needs_any_flag = needs_cf || needs_of || needs_pf || needs_sf || needs_zf;
-    bool dst_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER;
-    if (!needs_any_flag && dst_reg) {
-        // We can do it faster if we don't need to calculate flags
-        return OP_noflags_destreg(rec, rip, as, instruction, operands, &Assembler::XOR, &Assembler::XOR);
-    }
-
-    biscuit::GPR result = rec.scratch();
-    biscuit::GPR dst;
-    biscuit::GPR src = rec.getGPR(&operands[1]);
-
-    bool writeback = true;
-    bool needs_atomic = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && (instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK);
-    bool too_small_for_atomic = operands[0].size == 8 || operands[0].size == 16;
-    if (needs_atomic && !too_small_for_atomic) {
-        dst = rec.scratch();
-        biscuit::GPR address = rec.lea(&operands[0]);
-        if (size == X86_SIZE_DWORD) {
-            as.AMOXOR_W(Ordering::AQRL, dst, src, address);
-            rec.setLockHandled();
-        } else if (size == X86_SIZE_QWORD) {
-            as.AMOXOR_D(Ordering::AQRL, dst, src, address);
-            rec.setLockHandled();
-        } else {
-            UNREACHABLE();
-        }
-
-        if (needs_any_flag) {
-            as.XOR(result, dst, src);
-        }
-
-        writeback = false;
+    if (operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
+        return OrXor_reg(rec, as, rip, instruction, operands, true);
+    } else if (operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        return OrXor_mem(rec, as, rip, instruction, operands, true);
     } else {
-        if (needs_atomic) {
-            WARN("Atomic XOR with 8 or 16 bit operands encountered");
-        }
-
-        dst = rec.getGPR(&operands[0]);
-        as.XOR(result, dst, src);
-    }
-
-    if (needs_cf) {
-        rec.clearFlag(X86_REF_CF);
-    }
-
-    if (needs_pf) {
-        rec.updateParity(result);
-    }
-
-    if (needs_zf) {
-        rec.updateZero(result, size);
-    }
-
-    if (needs_sf) {
-        rec.updateSign(result, size);
-    }
-
-    if (needs_of) {
-        rec.clearFlag(X86_REF_OF);
-    }
-
-    if (rec.shouldEmitFlag(rip, X86_REF_AF)) {
-        rec.clearFlag(X86_REF_AF);
-    }
-
-    if (writeback) {
-        rec.setGPR(&operands[0], result);
+        UNREACHABLE();
     }
 }
 
@@ -2121,18 +2188,7 @@ FAST_HANDLE(AND) {
     bool is_reg_mem = dst_is_reg && operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY;
     bool is_mem_reg = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && src_is_reg;
     if (!needs_any_flag && !needs_atomic && is_mem_reg) {
-        biscuit::GPR dst = rec.getGPR(&operands[0]);
-        biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
-        if (rec.zydisToSize(operands[1].reg.value) == X86_SIZE_BYTE_HIGH) {
-            biscuit::GPR shifted = rec.scratch();
-            as.SRLI(shifted, src, 8);
-            as.AND(dst, dst, shifted);
-            rec.popScratch();
-        } else {
-            as.AND(dst, dst, src);
-        }
-        rec.setGPR(&operands[0], dst);
-        return;
+        return OP_noflags_destmem_srcreg(rec, as, operands, &Assembler::AND);
     }
 
     if (!needs_any_flag && !needs_atomic && (src_is_imm || is_reg_reg || is_reg_mem)) {
@@ -2167,10 +2223,8 @@ FAST_HANDLE(AND) {
                 }
                 }
                 rec.andi(dst, dst, imm);
-                if (size == X86_SIZE_DWORD && (i64)imm < 0) {
-                    as.ZEXTW(dst, dst);
-                }
-                rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+                u8 width = (i64)imm < 0 ? rec.knownZextWidth(operands[0]) : 32;
+                rec.setGPR(operands[0].reg.value, size == X86_SIZE_DWORD ? X86_SIZE_DWORD : X86_SIZE_QWORD, dst, width);
             } else {
                 if (operands[0].size < 64) {
                     u64 high = imm | (~0ull << operands[0].size);
@@ -2225,9 +2279,6 @@ FAST_HANDLE(AND) {
             }
             case X86_SIZE_DWORD: {
                 as.AND(dst, dst, src);
-                if (src_is_reg) {
-                    as.ZEXTW(dst, dst);
-                }
                 break;
             }
             case X86_SIZE_QWORD: {
@@ -2240,7 +2291,10 @@ FAST_HANDLE(AND) {
             }
             }
             ASSERT(dst_is_reg);
-            rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+            x86_size_e dst_size = rec.zydisToSize(operands[0].reg.value);
+            bool full = dst_size == X86_SIZE_DWORD || dst_size == X86_SIZE_QWORD;
+            u8 width = full ? std::min(rec.knownZextWidth(operands[0]), rec.knownZextWidth(operands[1])) : rec.knownZextWidth(operands[0]);
+            rec.setGPR(operands[0].reg.value, dst_size == X86_SIZE_DWORD ? X86_SIZE_DWORD : X86_SIZE_QWORD, dst, width);
         }
         return;
     }
@@ -2347,7 +2401,8 @@ FAST_HANDLE(AND) {
         as.AND(result, dst, src);
         writeback = false;
     } else {
-        dst = rec.getGPR(&operands[0]);
+        bool dst_raw = dst_is_reg && operands[0].size == 32 && !(src_is_imm && (i32)operands[1].imm.value.s < 0);
+        dst = dst_raw ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
         as.AND(result, dst, src);
     }
 
@@ -2378,7 +2433,7 @@ FAST_HANDLE(AND) {
     }
 
     if (writeback) {
-        rec.setGPR(&operands[0], result);
+        rec.setGPR(&operands[0], result, operands[0].size);
     }
 }
 
@@ -2728,11 +2783,13 @@ FAST_HANDLE(CALL) {
     }
 
     biscuit::GPR ripreg = Allocations::RIP();
+    const u64 return_rip = rip + instruction.length;
+    biscuit::Label return_target;
 
     switch (operands[0].type) {
     case ZYDIS_OPERAND_TYPE_REGISTER:
     case ZYDIS_OPERAND_TYPE_MEMORY: {
-        biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[0]), rec.getSize(&operands[0]));
+        biscuit::GPR src = rec.getGPR(&operands[0]);
         biscuit::GPR scratch = rec.scratch();
         u64 return_address_offset = (rip - rec.getCurrentRipregValue()) + instruction.length;
         rec.addi(scratch, ripreg, return_address_offset);
@@ -2742,7 +2799,11 @@ FAST_HANDLE(CALL) {
         rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
 
         rec.writeMemory(scratch, rsp, 0, rec.stackWidth());
-        rec.backToDispatcher(MODE32, rec.canEmitRetStub());
+        if (rec.canPredictReturns()) {
+            rec.storeReturnTarget(scratch, return_rip, &return_target, MODE32);
+            rec.alignLinkSite();
+        }
+        rec.backToDispatcher(MODE32, rec.canPredictReturns());
         break;
     }
     case ZYDIS_OPERAND_TYPE_IMMEDIATE: {
@@ -2755,18 +2816,22 @@ FAST_HANDLE(CALL) {
 
         rec.addi(ripreg, ripreg, return_address_offset);
         rec.writeMemory(ripreg, rsp, 0, rec.stackWidth());
+        if (rec.canPredictReturns()) {
+            rec.storeReturnTarget(ripreg, return_rip, &return_target, MODE32);
+        }
         rec.addi(ripreg, ripreg, displacement);
         u64 address = rip + instruction.length + displacement;
         if (MODE32) {
             rec.zext(ripreg, ripreg, X86_SIZE_DWORD);
             address = (u32)address;
         }
-        if (rec.canEmitRetStub()) {
+        if (rec.canPredictReturns()) {
+            rec.alignLinkSite();
             as.AUIPC(t5, 0); // <- must be before link point, see invalidate_caller_thunk
         } else {
             // No need for AUIPC if not an RSB CALL, as the JAL will link t5
         }
-        rec.jumpAndLink(address, MODE32, rec.canEmitRetStub());
+        rec.jumpAndLink(address, MODE32, rec.canPredictReturns());
         break;
     }
     default: {
@@ -2775,20 +2840,13 @@ FAST_HANDLE(CALL) {
     }
     }
 
-    if (rec.canEmitRetStub()) {
-        u64 return_rip = rip + instruction.length;
+    if (rec.canPredictReturns()) {
         if (MODE32) {
             ASSERT(return_rip <= UINT32_MAX);
         }
-        u64 stub = (u64)as.GetCursorPointer();
-        // Don't make the ret stub jump go to address cache, as it would jump to itself
+        as.Bind(&return_target);
+        // Don't make the return target jump go to address cache, the CALL points the address cache entry here so it would jump to itself
         rec.jumpAndLink(return_rip, MODE32, false, true);
-        const TaggedAddress return_address = TaggedAddress::make(return_rip, MODE32);
-        rec.getBlockMetadata(return_address).ret_stub = stub;
-        ThreadState* state = ThreadState::Get();
-        AddressCacheEntry& entry = state->getAddressCacheEntry(return_rip);
-        entry.guest = return_address;
-        entry.host = stub;
     }
     rec.stopCompiling();
 }
@@ -2855,7 +2913,7 @@ FAST_HANDLE(RET) {
     // Don't need to zero extend here as it's loaded as a DWORD
     as.MV(ripreg, scratch);
 
-    bool inline_lookup = rec.canEmitRetStub();
+    bool inline_lookup = rec.canPredictReturns();
     if (inline_lookup) {
         // If the guest address exists inside of the guest address cache lookup table then we may assume a block is compiled for that address.
         rec.addressCacheLookup(scratch, [](Assembler& as, biscuit::GPR ret) { as.JALR(x0, 0, ret); }, MODE32, true);
@@ -2963,7 +3021,7 @@ FAST_HANDLE(PUSH) {
                 rec.flushPushpop();
             }
             int imm = rec.getCurrentPushpopOffset() - size;
-            biscuit::GPR src = rec.getGPR(&operands[0]);
+            biscuit::GPR src = rec.getGPR(&operands[0], X86_SIZE_QWORD);
             biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, rec.stackWidth());
             rec.writeMemory(src, rsp, imm, rec.zydisToSize(instruction.operand_width));
             rec.setCurrentPushpopOffset(imm);
@@ -3011,6 +3069,8 @@ FAST_HANDLE(PUSH) {
         }
         as.LHU(seg, offset, Allocations::threadStatePointer());
         src = seg;
+    } else if (operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
+        src = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     } else {
         src = rec.getGPR(&operands[0]);
     }
@@ -3035,7 +3095,7 @@ FAST_HANDLE(POP) {
             biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, rec.stackWidth());
             biscuit::GPR reg = rec.getGPR(&operands[0], X86_SIZE_QWORD);
             rec.readMemory(reg, rsp, imm, rec.zydisToSize(instruction.operand_width));
-            rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, reg);
+            rec.setGPR(&operands[0], reg, instruction.operand_width);
             rec.setCurrentPushpopOffset(imm + size);
             if (!pushpop_chain) {
                 rec.flushPushpop();
@@ -3082,14 +3142,14 @@ FAST_HANDLE(POP) {
                 // load without zero extending or moving
                 biscuit::GPR reg = rec.getGPR(&operands[0], X86_SIZE_QWORD);
                 rec.readMemory(reg, rsp, 0, rec.zydisToSize(instruction.operand_width));
-                rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, reg);
+                rec.setGPR(&operands[0], reg, instruction.operand_width);
                 as.ADDI(rsp, rsp, imm);
-                rec.setGPR(X86_REF_RSP, X86_SIZE_QWORD, rsp);
+                rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
             } else {
                 rec.readMemory(result, rsp, 0, rec.zydisToSize(instruction.operand_width));
                 as.ADDI(rsp, rsp, imm);
-                rec.setGPR(X86_REF_RSP, X86_SIZE_QWORD, rsp);
-                rec.setGPR(&operands[0], result);
+                rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
+                rec.setGPR(&operands[0], result, instruction.operand_width);
             }
         }
     }
@@ -3388,7 +3448,9 @@ FAST_HANDLE(FNCLEX) {
 FAST_HANDLE(SHL_imm) {
     x86_size_e size = rec.getSize(&operands[0]);
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR dst = rec.getGPR(&operands[0]);
+    bool raw32 = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && size == X86_SIZE_DWORD;
+    u8 old_width = rec.knownZextWidth(operands[0]);
+    biscuit::GPR dst = raw32 ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
     u8 shift = rec.getImmediate(&operands[1]);
     shift &= instruction.operand_width == 64 ? 0x3F : 0x1F;
 
@@ -3435,7 +3497,7 @@ FAST_HANDLE(SHL_imm) {
 
         rec.setGPR(&operands[0], result);
     } else if (operands[0].size == 32 && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
-        rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, rec.zextIfDirty32(dst, size));
+        rec.setGPR(&operands[0], dst, old_width);
     } else {
         return; // don't do nothing
     }
@@ -3444,12 +3506,25 @@ FAST_HANDLE(SHL_imm) {
 FAST_HANDLE(SHR_imm) {
     x86_size_e size = rec.getSize(&operands[0]);
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
     u8 shift = rec.getImmediate(&operands[1]);
     shift &= instruction.operand_width == 64 ? 0x3F : 0x1F;
+    bool z16_op = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_BYTE || size == X86_SIZE_WORD) &&
+                  rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), size);
+    bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
+    bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF) && shift == 1;
+    bool use_reg =
+        operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && shift != 0 && !needs_cf && !needs_of;
+    biscuit::GPR dst = z16_op || use_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
+    if ((z16_op || use_reg) && !needs_cf && !needs_of) {
+        result = dst;
+    }
 
     if (shift != 0) {
-        as.SRLI(result, dst, shift);
+        if (use_reg && size == X86_SIZE_DWORD) {
+            as.SRLIW(result, dst, shift);
+        } else {
+            as.SRLI(result, dst, shift);
+        }
 
         if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
             rec.updateParity(result);
@@ -3463,22 +3538,22 @@ FAST_HANDLE(SHR_imm) {
             rec.updateSign(result, size);
         }
 
-        if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
+        if (needs_cf) {
             biscuit::GPR cf = rec.flag(X86_REF_CF);
             u8 shift_right = shift - 1;
             as.SRLI(cf, dst, shift_right);
             as.ANDI(cf, cf, 1);
         }
 
-        if (rec.shouldEmitFlag(rip, X86_REF_OF) && shift == 1) {
+        if (needs_of) {
             biscuit::GPR of = rec.flag(X86_REF_OF);
             as.SRLI(of, dst, rec.getBitSize(size) - 1);
             as.ANDI(of, of, 1);
         }
 
-        rec.setGPR(&operands[0], result);
+        rec.setGPR(&operands[0], result, rec.getBitSize(size));
     } else if (operands[0].size == 32 && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
-        rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, rec.zextIfDirty32(dst, size));
+        rec.setGPR(&operands[0], dst, 32);
     } else {
         return; // don't do nothing
     }
@@ -3557,7 +3632,7 @@ FAST_HANDLE(SAR_imm) {
 
         rec.setGPR(&operands[0], result);
     } else if (operands[0].size == 32 && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
-        rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, rec.zextIfDirty32(dst, size));
+        rec.setGPR(&operands[0], dst, 32);
     } else {
         return; // don't do nothing
     }
@@ -3647,7 +3722,7 @@ FAST_HANDLE(SHR) {
 
     biscuit::GPR result = rec.scratch();
     x86_size_e size = rec.getSize(&operands[0]);
-    biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::GPR src = rec.getGPR(&operands[1]);
     biscuit::GPR count = rec.scratch();
 
@@ -3900,7 +3975,7 @@ FAST_HANDLE(JMP) {
     switch (operands[0].type) {
     case ZYDIS_OPERAND_TYPE_REGISTER:
     case ZYDIS_OPERAND_TYPE_MEMORY: {
-        biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[0]), rec.getSize(&operands[0]));
+        biscuit::GPR src = rec.getGPR(&operands[0]);
         biscuit::GPR ripreg = Allocations::RIP();
         as.MV(ripreg, src);
         rec.backToDispatcher(MODE32);
@@ -3935,11 +4010,11 @@ FAST_HANDLE(LEA) {
     operands[1].mem.segment = ZYDIS_REGISTER_NONE;
     operands[1].attributes &= ~ZYDIS_ATTRIB_HAS_SEGMENT;
     bool base_is_ip = operands[1].mem.base == ZYDIS_REGISTER_RIP || operands[1].mem.base == ZYDIS_REGISTER_EIP;
-    bool can_use_dst_directly =
-        operands[0].size != 16 &&
-        (operands[1].mem.base == ZYDIS_REGISTER_NONE || base_is_ip ||
-         rec.zydisToRef(operands[0].reg.value) != rec.zydisToRef(operands[1].mem.base)) &&
-        (operands[1].mem.index == ZYDIS_REGISTER_NONE || rec.zydisToRef(operands[0].reg.value) != rec.zydisToRef(operands[1].mem.index));
+    bool dst_is_base =
+        operands[1].mem.base != ZYDIS_REGISTER_NONE && !base_is_ip && rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.base);
+    bool dst_is_index =
+        operands[1].mem.index != ZYDIS_REGISTER_NONE && rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.index);
+    bool can_use_dst_directly = operands[0].size != 16 && (!(dst_is_base || dst_is_index) || IsValidSigned12BitImm(operands[1].mem.disp.value));
     biscuit::GPR forced_dst = !can_use_dst_directly ? x0 : rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR address = rec.lea(&operands[1], true, forced_dst);
     rec.setGPR(&operands[0], address);
@@ -3960,7 +4035,7 @@ FAST_HANDLE(RDGSBASE) {
 FAST_HANDLE(DIV) {
     x86_size_e size = rec.getSize(&operands[0]);
     // we don't need to move src to scratch because the rdx and rax in all these cases are in scratches
-    biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+    biscuit::GPR src = rec.getGPR(&operands[0]);
 
     if (!g_config.unsafe_math) {
         biscuit::Label after;
@@ -4023,6 +4098,7 @@ FAST_HANDLE(DIV) {
     }
     case X86_SIZE_DWORD: {
         biscuit::GPR product = rec.scratch();
+        biscuit::GPR quotient = rec.scratch();
         biscuit::GPR eax = rec.getGPR(X86_REF_RAX, X86_SIZE_DWORD);
         biscuit::GPR edx = rec.getGPR(X86_REF_RDX, X86_SIZE_QWORD);
 
@@ -4035,15 +4111,15 @@ FAST_HANDLE(DIV) {
         }
 
         as.SLLI(edx, edx, 32);
-        as.OR(edx, edx, rec.zextIfDirty32(eax, X86_SIZE_DWORD, product));
+        as.OR(edx, edx, eax);
 
         // This order is okay as RDX is modified last
-        as.DIVU(eax, edx, src);
-        as.MUL(product, eax, src);
+        as.DIVU(quotient, edx, src);
+        as.MUL(product, quotient, src);
         as.SUB(edx, edx, product);
 
-        rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, eax);
-        rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, edx);
+        rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, quotient, g_config.unsafe_math ? 64 : 32);
+        rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, edx, g_config.unsafe_math ? 64 : 32);
         break;
     }
     case X86_SIZE_QWORD: {
@@ -4099,7 +4175,7 @@ FAST_HANDLE(DIV) {
 
 FAST_HANDLE(IDIV) {
     x86_size_e size = rec.getSize(&operands[0]);
-    biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+    biscuit::GPR src = rec.getGPR(&operands[0]);
 
     if (!g_config.unsafe_math) {
         biscuit::Label after;
@@ -4178,10 +4254,9 @@ FAST_HANDLE(IDIV) {
         biscuit::GPR edx = rec.getGPR(X86_REF_RDX, X86_SIZE_QWORD);
         biscuit::GPR dividend = g_config.unsafe_math ? edx : rec.scratch();
         biscuit::GPR quotient = g_config.unsafe_math ? eax : rec.scratch();
-        as.SLLI(dividend, edx, 32);
-        as.OR(dividend, dividend, rec.zextIfDirty32(eax, X86_SIZE_DWORD, product));
-
         as.ADDIW(src_sext, src, 0);
+        as.SLLI(dividend, edx, 32);
+        as.OR(dividend, dividend, eax);
 
         as.DIV(quotient, dividend, src_sext);
 
@@ -4295,8 +4370,10 @@ FAST_HANDLE(TEST) {
 
     biscuit::GPR result = rec.scratch();
 
-    biscuit::GPR src = rec.getGPR(&operands[1]);
-    biscuit::GPR dst = rec.getGPR(&operands[0]);
+    bool src_raw = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].size == 32;
+    bool dst_raw = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[0].size == 32;
+    biscuit::GPR src = src_raw ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
+    biscuit::GPR dst = dst_raw ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
 
     as.AND(result, dst, src);
 
@@ -4624,7 +4701,7 @@ FAST_HANDLE(LAHF) {
     as.OR(result, result, scratch);
     as.ORI(result, result, 0b10); // bit 1 is always set
 
-    rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE_HIGH, result);
+    rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE_HIGH, result, 8);
 }
 
 FAST_HANDLE(SAHF) {
@@ -4826,6 +4903,17 @@ FAST_HANDLE(XCHG) {
     }
 
     biscuit::GPR temp = rec.scratch();
+    if (operands[0].size == 32) {
+        u8 dst_width = rec.knownZextWidth(operands[0]);
+        u8 src_width = rec.knownZextWidth(operands[1]);
+        biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
+        biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
+        as.MV(temp, src);
+        rec.setGPR(&operands[1], dst, dst_width);
+        rec.setGPR(&operands[0], temp, src_width);
+        return;
+    }
+
     biscuit::GPR src = rec.getGPR(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
 
@@ -4977,7 +5065,7 @@ FAST_HANDLE(JRCXZ) {
 
 FAST_HANDLE(JECXZ) {
     biscuit::GPR is_zero = rec.scratch();
-    biscuit::GPR rcx = rec.zextIfDirty32(rec.getGPR(X86_REF_RCX, X86_SIZE_DWORD), X86_SIZE_DWORD);
+    biscuit::GPR rcx = rec.getGPR(X86_REF_RCX, X86_SIZE_DWORD);
     as.SEQZ(is_zero, rcx);
     JCC(rec, rip, as, instruction, operands, is_zero);
 }
@@ -4992,7 +5080,7 @@ FAST_HANDLE(JCXZ) {
 FAST_HANDLE(LOOP) {
     x86_size_e address_size = rec.zydisToSize(instruction.address_width);
     biscuit::GPR is_not_zero = rec.scratch();
-    biscuit::GPR rcx = rec.zextIfDirty32(rec.getGPR(X86_REF_RCX, address_size), address_size);
+    biscuit::GPR rcx = rec.getGPR(X86_REF_RCX, address_size);
     as.ADDI(rcx, rcx, -1);
     as.SNEZ(is_not_zero, rcx);
     rec.setGPR(X86_REF_RCX, address_size, rcx);
@@ -5003,7 +5091,7 @@ FAST_HANDLE(LOOPE) {
     biscuit::GPR zf = rec.flag(X86_REF_ZF);
     x86_size_e address_size = rec.zydisToSize(instruction.address_width);
     biscuit::GPR is_not_zero = rec.scratch();
-    biscuit::GPR rcx = rec.zextIfDirty32(rec.getGPR(X86_REF_RCX, address_size), address_size);
+    biscuit::GPR rcx = rec.getGPR(X86_REF_RCX, address_size);
     as.ADDI(rcx, rcx, -1);
     as.SNEZ(is_not_zero, rcx);
     as.AND(is_not_zero, is_not_zero, zf);
@@ -5016,7 +5104,7 @@ FAST_HANDLE(LOOPNE) {
     biscuit::GPR not_zf = rec.scratch();
     x86_size_e address_size = rec.zydisToSize(instruction.address_width);
     biscuit::GPR is_not_zero = rec.scratch();
-    biscuit::GPR rcx = rec.zextIfDirty32(rec.getGPR(X86_REF_RCX, address_size), address_size);
+    biscuit::GPR rcx = rec.getGPR(X86_REF_RCX, address_size);
     as.ADDI(rcx, rcx, -1);
     as.SNEZ(is_not_zero, rcx);
     as.XORI(not_zf, zf, 1);
@@ -5198,7 +5286,7 @@ FAST_HANDLE(IMUL) {
 
             biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
             as.SRLI(rdx, result, 32);
-            rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, rdx);
+            rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, rdx, 32);
             break;
         }
         case X86_SIZE_QWORD: {
@@ -5346,13 +5434,12 @@ FAST_HANDLE(MUL) {
     }
     case X86_SIZE_DWORD: {
         biscuit::GPR result = rec.scratch();
-        biscuit::GPR eax = rec.zextIfDirty32(rec.getGPR(X86_REF_RAX, X86_SIZE_DWORD), X86_SIZE_DWORD);
-        src = rec.zextIfDirty32(src, X86_SIZE_DWORD);
+        biscuit::GPR eax = rec.getGPR(X86_REF_RAX, X86_SIZE_DWORD);
         as.MUL(result, eax, src);
         rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, result);
         biscuit::GPR rdx = Allocations::allocatedGPR(X86_REF_RDX);
         as.SRLI(rdx, result, 32);
-        rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, rdx);
+        rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, rdx, 32);
 
         if (rec.shouldEmitFlag(rip, X86_REF_CF) || rec.shouldEmitFlag(rip, X86_REF_OF)) {
             biscuit::GPR cf = rec.flag(X86_REF_CF);
@@ -5725,12 +5812,12 @@ FAST_HANDLE(RDTSC) {
     }
     rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, tsc);
     as.SRLI(tsc, tsc, 32);
-    rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, tsc);
+    rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, tsc, 32);
 }
 
 FAST_HANDLE(RDTSCP) {
     fast_RDTSC(rec, as, state);
-    rec.setGPR(X86_REF_RCX, X86_SIZE_QWORD, x0);
+    rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, x0, 8);
 }
 
 FAST_HANDLE(CPUID) {
@@ -5738,6 +5825,9 @@ FAST_HANDLE(CPUID) {
     as.MV(a0, Allocations::threadStatePointer());
     rec.callPointer(offsetof(ThreadState, felix86_cpuid));
     rec.restoreState();
+    for (x86_ref_e ref : {X86_REF_RAX, X86_REF_RBX, X86_REF_RCX, X86_REF_RDX}) {
+        rec.markGPR(ref, X86_SIZE_DWORD, 32);
+    }
 }
 
 FAST_HANDLE(SYSCALL) {
@@ -5839,9 +5929,8 @@ FAST_HANDLE(MOVZX) {
                 ASSERT(size_src == X86_SIZE_WORD);
                 as.ZEXTH(result, src);
             }
-            as.SRLI(dst, dst, 16);
-            as.SLLI(dst, dst, 16);
-            as.OR(dst, dst, result);
+            rec.insertLow16(dst, result);
+            rec.markGPR(&operands[0], 16);
         } else {
             if (size_src == X86_SIZE_BYTE_HIGH) {
                 as.SRLI(dst, src, 8);
@@ -5849,7 +5938,7 @@ FAST_HANDLE(MOVZX) {
             } else {
                 rec.zext(dst, src, size_src);
             }
-            rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, dst);
+            rec.setGPR(&operands[0], dst, rec.getBitSize(size_src));
         }
     } else {
         i64 imm;
@@ -5857,11 +5946,11 @@ FAST_HANDLE(MOVZX) {
         if (size_dst == X86_SIZE_WORD) {
             biscuit::GPR result = rec.scratch();
             rec.readMemory(result, address, imm, size_src);
-            as.SRLI(dst, dst, 16);
-            as.SLLI(dst, dst, 16);
-            as.OR(dst, dst, result);
+            rec.insertLow16(dst, result);
+            rec.markGPR(&operands[0], 16);
         } else {
             rec.readMemory(dst, address, imm, size_src);
+            rec.setGPR(&operands[0], dst, rec.getBitSize(size_src));
         }
     }
 }
@@ -6115,82 +6204,22 @@ FAST_HANDLE(SUBPD) {
 }
 
 FAST_HANDLE(MINPS) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VFMIN(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E32, 4);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_W_X(temp1, x0);                        // 0.0
-    as.FSGNJN_S(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // Check where they are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMIN(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
 FAST_HANDLE(MINPD) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 2);
-        as.VFMIN(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E64, 2);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_D_X(temp1, x0);                        // 0.0
-    as.FSGNJN_D(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // They are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMIN(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
@@ -6375,82 +6404,22 @@ FAST_HANDLE(PMADDWD) {
 }
 
 FAST_HANDLE(MAXPS) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VFMAX(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E32, 4);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_W_X(temp1, x0);                        // 0.0
-    as.FSGNJN_S(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // Check where they are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMAX(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
 FAST_HANDLE(MAXPD) {
-    if (g_config.unsafe_math && !g_config.paranoid) {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 2);
-        as.VFMAX(dst, dst, src);
-        rec.setVec(&operands[0], dst);
-        return;
-    }
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::Vec nan_mask_1 = rec.scratchVec();
-    biscuit::Vec nan_mask_2 = rec.scratchVec();
-    biscuit::Vec equal_mask = rec.scratchVec();
-    biscuit::Vec zero_mask = rec.scratchVec();
-    biscuit::Vec neg_zero_mask = rec.scratchVec();
-    biscuit::FPR temp1 = rec.scratchFPR();
-    biscuit::FPR temp2 = rec.scratchFPR();
     rec.setVectorState(SEW::E64, 2);
-
-    // When either operand is NaN, or they are both 0.0 or both are -0.0, the result is the source
-    as.VMFNE(nan_mask_1, dst, dst); // When a register isn't equal to itself, that element must be NaN
-    as.VMFNE(nan_mask_2, src, src);
-    as.VMOR(nan_mask_1, nan_mask_1, nan_mask_2);
-    as.FMV_D_X(temp1, x0);                        // 0.0
-    as.FSGNJN_D(temp2, temp1, temp1);             // -0.0
-    as.VMFEQ(equal_mask, dst, src);               // Check where they are equal
-    as.VMFEQ(zero_mask, dst, temp1);              // Check where dst is 0.0
-    as.VMFEQ(neg_zero_mask, dst, temp2);          // Check where dst is -0.0
-    as.VMOR(zero_mask, zero_mask, neg_zero_mask); // Either 0.0 or -0.0
-    as.VMAND(equal_mask, equal_mask, zero_mask);  // They are both zeroes
-    as.VMOR(v0, nan_mask_1, equal_mask);          // Combine the masks
-
-    as.VFMAX(nan_mask_2, dst, src);        // actual max result calculation
-    as.VMERGE(zero_mask, nan_mask_2, src); // Where v0 is 1's, use src, otherwise use result of vfmax
-    rec.setVec(&operands[0], zero_mask);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.setVec(&operands[0], dst);
     rec.v0Modified();
 }
 
@@ -6532,9 +6501,17 @@ FAST_HANDLE(MOVSB) {
     ASSERT(instruction.address_width > 16);
     u8 width = instruction.operand_width;
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
-    biscuit::GPR rdi = rec.getGPR(X86_REF_RDI, address_width);
-    biscuit::GPR rsi = rec.getGPR(X86_REF_RSI, address_width);
-    biscuit::GPR rcx = HAS_REP ? rec.getGPR(X86_REF_RCX, address_width) : x0; // TODO: technically wrong, should use ecx/cx sometimes
+    biscuit::GPR rdi = rec.getGPR(X86_REF_RDI, MODE32 ? X86_SIZE_QWORD : address_width);
+    biscuit::GPR rsi = rec.getGPR(X86_REF_RSI, MODE32 ? X86_SIZE_QWORD : address_width);
+    biscuit::GPR rcx = x0;
+    if (HAS_REP && MODE32) {
+        rcx = Allocations::allocatedGPR(X86_REF_RCX);
+        if (!rec.isKnownZext(X86_REF_RCX, X86_SIZE_DWORD)) {
+            as.ZEXTW(rcx, rcx);
+        }
+    } else {
+        rcx = HAS_REP ? rec.getGPR(X86_REF_RCX, address_width) : x0; // TODO: technically wrong, should use ecx/cx sometimes
+    }
     biscuit::GPR temp = rec.scratch();
     biscuit::GPR data = rec.scratch();
     biscuit::GPR df = rec.scratch();
@@ -6558,7 +6535,7 @@ FAST_HANDLE(MOVSB) {
 
     Label loop_end, loop_body;
     if (HAS_REP) {
-        rec.repPrologue(&loop_end, rcx, address_width);
+        rec.repPrologue(&loop_end, rcx);
         as.Bind(&loop_body);
     }
 
@@ -6626,12 +6603,14 @@ FAST_HANDLE(MOVSQ) {
 }
 
 static biscuit::GPR getStringRegister(Recompiler& rec, Assembler& as, x86_ref_e ref, x86_size_e address_width) {
-    if (MODE32 || address_width != X86_SIZE_DWORD) {
+    if (address_width != X86_SIZE_DWORD) {
         return rec.getGPR(ref, address_width);
     }
 
     biscuit::GPR reg = Allocations::allocatedGPR(ref);
-    as.ZEXTW(reg, reg);
+    if (!MODE32 || ref == X86_REF_RCX) {
+        as.ZEXTW(reg, reg);
+    }
     return reg;
 }
 
@@ -6644,6 +6623,8 @@ static void advanceStringRegister(Recompiler& rec, Assembler& as, biscuit::GPR r
 
 FAST_HANDLE(CMPSB) {
     ASSERT(instruction.address_width > 16);
+    u8 old_rdi_width = rec.knownZextWidth(X86_REF_RDI);
+    u8 old_rsi_width = rec.knownZextWidth(X86_REF_RSI);
     u8 width = instruction.operand_width;
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
     biscuit::GPR rdi = getStringRegister(rec, as, X86_REF_RDI, address_width);
@@ -6667,7 +6648,7 @@ FAST_HANDLE(CMPSB) {
 
     Label loop_end, loop_body, zero_count;
     if (HAS_REP) {
-        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx, address_width);
+        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx);
     }
 
     if (MODE32) {
@@ -6704,6 +6685,8 @@ FAST_HANDLE(CMPSB) {
     if (HAS_REP) {
         if (MODE32) {
             as.Bind(&zero_count);
+            rec.markGPRJoin(X86_REF_RDI, old_rdi_width);
+            rec.markGPRJoin(X86_REF_RSI, old_rsi_width);
         }
         rec.setGPR(X86_REF_RCX, address_width, rcx);
     }
@@ -6723,6 +6706,7 @@ FAST_HANDLE(CMPSQ) {
 
 FAST_HANDLE(SCASB) {
     ASSERT(instruction.address_width > 16);
+    u8 old_rdi_width = rec.knownZextWidth(X86_REF_RDI);
     u8 width = instruction.operand_width;
     x86_size_e size = rec.zydisToSize(width);
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
@@ -6745,7 +6729,7 @@ FAST_HANDLE(SCASB) {
 
     Label loop_end, loop_body, zero_count;
     if (HAS_REP) {
-        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx, address_width);
+        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx);
     }
 
     if (MODE32) {
@@ -6775,6 +6759,7 @@ FAST_HANDLE(SCASB) {
     if (HAS_REP) {
         if (MODE32) {
             as.Bind(&zero_count);
+            rec.markGPRJoin(X86_REF_RDI, old_rdi_width);
         }
         rec.setGPR(X86_REF_RCX, address_width, rcx);
     }
@@ -6794,6 +6779,9 @@ FAST_HANDLE(SCASQ) {
 
 FAST_HANDLE(LODSB) {
     ASSERT(instruction.address_width > 16);
+    u8 old_rax_width = rec.knownZextWidth(X86_REF_RAX);
+    u8 old_rcx_width = rec.knownZextWidth(X86_REF_RCX);
+    u8 old_rsi_width = rec.knownZextWidth(X86_REF_RSI);
     Label loop_end, loop_body;
     int width = instruction.operand_width;
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
@@ -6814,7 +6802,7 @@ FAST_HANDLE(LODSB) {
 
     Label zero_count;
     if (HAS_REP) {
-        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx, address_width);
+        rec.repPrologue(MODE32 ? &zero_count : &loop_end, rcx);
     }
 
     if (MODE32) {
@@ -6831,7 +6819,7 @@ FAST_HANDLE(LODSB) {
 
     as.ADD(rsi, rsi, temp);
 
-    rec.setGPR(X86_REF_RAX, size, loaded);
+    rec.setGPR(X86_REF_RAX, size, loaded, rec.getBitSize(size));
 
     if (HAS_REP) {
         rec.repEpilogue(&loop_body, rcx);
@@ -6845,6 +6833,12 @@ FAST_HANDLE(LODSB) {
 
     if (HAS_REP && MODE32) {
         as.Bind(&zero_count);
+        rec.markGPRJoin(X86_REF_RSI, old_rsi_width);
+        rec.markGPRJoin(X86_REF_RCX, old_rcx_width);
+    }
+
+    if (HAS_REP) {
+        rec.markGPRJoin(X86_REF_RAX, old_rax_width);
     }
 }
 
@@ -6887,7 +6881,7 @@ FAST_HANDLE(STOSB) {
     }
 
     if (HAS_REP) {
-        rec.repPrologue(&loop_end, rcx, address_width);
+        rec.repPrologue(&loop_end, rcx);
         as.Bind(&loop_body);
     }
 
@@ -7019,11 +7013,11 @@ FAST_HANDLE(SLDT) {
 
 FAST_HANDLE(LEAVE) {
     x86_size_e size = rec.zydisToSize(instruction.operand_width);
-    biscuit::GPR rbp = rec.zextIfDirty32(rec.getGPR(X86_REF_RBP, size), size);
+    biscuit::GPR rbp = rec.getGPR(X86_REF_RBP, size);
     as.ADDI(rbp, rbp, rec.stackPointerSize());
     rec.setGPR(X86_REF_RSP, size, rbp);
     rec.readMemory(rbp, rbp, -rec.stackPointerSize(), size);
-    rec.setGPR(X86_REF_RBP, size, rbp);
+    rec.setGPR(X86_REF_RBP, size, rbp, rec.getBitSize(size));
 }
 
 FAST_HANDLE(ENTER) {
@@ -7033,9 +7027,6 @@ FAST_HANDLE(ENTER) {
     u8 nesting_level = rec.getImmediate(&operands[1]) & 0x1F;
     biscuit::GPR frame_temp = rec.scratch();
     biscuit::GPR rbp = rec.getGPR(X86_REF_RBP, X86_SIZE_QWORD);
-    if (rec.isDirty32(rbp, size)) {
-        as.ZEXTW(rbp, rbp);
-    }
     biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, X86_SIZE_QWORD);
 
     int bytes = instruction.operand_width / 8;
@@ -7067,7 +7058,7 @@ FAST_HANDLE(ENTER) {
 }
 
 static void SETCC(Recompiler& rec, u64 rip, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, biscuit::GPR cond) {
-    rec.setGPR(&operands[0], cond);
+    rec.setGPR(&operands[0], cond, 8);
 }
 
 FAST_HANDLE(SETO) {
@@ -7244,10 +7235,14 @@ FAST_HANDLE(NEG) {
         biscuit::GPR temp = rec.scratch();
         switch (size) {
         case X86_SIZE_BYTE:
-        case X86_SIZE_WORD:
-        case X86_SIZE_DWORD: {
+        case X86_SIZE_WORD: {
             as.NEGW(temp, dst);
             rec.setGPR(&operands[0], temp);
+            break;
+        }
+        case X86_SIZE_DWORD: {
+            as.NEGW(dst, dst);
+            rec.setGPR(&operands[0], dst);
             break;
         }
         case X86_SIZE_BYTE_HIGH: {
@@ -7270,7 +7265,8 @@ FAST_HANDLE(NEG) {
     }
 
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR dst = rec.getGPR(&operands[0]);
+    bool dst_raw = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && size == X86_SIZE_DWORD;
+    biscuit::GPR dst = dst_raw ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
 
     if (size == X86_SIZE_BYTE || size == X86_SIZE_BYTE_HIGH) {
         as.NEGW(result, dst);
@@ -7286,7 +7282,12 @@ FAST_HANDLE(NEG) {
 
     if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
         biscuit::GPR cf = rec.flag(X86_REF_CF);
-        as.SNEZ(cf, rec.zextIfDirty32(dst, size));
+        if (dst_raw && !rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), X86_SIZE_DWORD)) {
+            as.ZEXTW(cf, dst);
+            as.SNEZ(cf, cf);
+        } else {
+            as.SNEZ(cf, dst);
+        }
     }
 
     if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
@@ -7485,7 +7486,7 @@ FAST_HANDLE(PMOVMSKB) {
 
     rec.zext(scratch, scratch, is_mmx ? X86_SIZE_BYTE : X86_SIZE_WORD);
 
-    rec.setGPR(&operands[0], scratch);
+    rec.setGPR(&operands[0], scratch, is_mmx ? 8 : 16);
 }
 
 FAST_HANDLE(MOVSHDUP) {
@@ -7605,7 +7606,7 @@ FAST_HANDLE(MOVMSKPS) {
     as.VMSLT(mask, src, x0);
     as.VMV_XS(dst, mask);
     as.ANDI(dst, dst, 0b1111);
-    rec.setGPR(&operands[0], dst);
+    rec.setGPR(&operands[0], dst, 8);
 }
 
 FAST_HANDLE(MOVMSKPD) {
@@ -7617,7 +7618,7 @@ FAST_HANDLE(MOVMSKPD) {
     as.VMSLT(mask, src, x0);
     as.VMV_XS(dst, mask);
     as.ANDI(dst, dst, 0b11);
-    rec.setGPR(&operands[0], dst);
+    rec.setGPR(&operands[0], dst, 8);
 }
 
 FAST_HANDLE(PMOVZXBQ) {
@@ -8170,66 +8171,210 @@ FAST_HANDLE(BLENDVPD) {
     rec.v0Modified();
 }
 
-FAST_HANDLE(DPPS) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
+static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted, biscuit::GPR quiet_bit,
+                              biscuit::GPR default_nan) {
+    // NaN fixup per operation, because RISC-V changes these to the canonical NaN
+    // If result is NaN, change it to 0xFFC00000
+    as.VMFNE(v0, result, result);
+    as.VMERGE(result, result, default_nan);
+    // If second or first operand is NaN, turn the NaN quiet and pass it through to the result
+    as.VMFNE(v0, second, second);
+    as.VOR(quieted, second, quiet_bit);
+    as.VMERGE(result, result, quieted);
+    as.VMFNE(v0, first, first);
+    as.VOR(quieted, first, quiet_bit);
+    as.VMERGE(result, result, quieted);
+}
+
+static void DPPS_impl(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec a, biscuit::Vec b, u8 imm, int elements) {
+    u8 mul_bits = imm >> 4;
+    u8 result_bits = imm & 0xF;
+
+    if (mul_bits == 0 || result_bits == 0) {
+        rec.setVectorState(SEW::E32, elements);
+        as.VMV(dst, 0);
+        return;
+    }
+
+    biscuit::GPR constants = rec.scratch();
+    biscuit::GPR address = rec.scratch();
     biscuit::Vec sum = rec.scratchVec();
+    biscuit::Vec swapped = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
+
+    as.LD(constants, offsetof(felix86_frame, vector_constants), sp);
+
+    auto load_dpps_mask = [&](biscuit::Vec out, u8 bits) {
+        as.ADDI(address, constants, offsetof(VectorConstants, dpps_masks) + bits * sizeof(VectorConstants::dpps_masks[0]));
+        as.VLE32(out, address);
+    };
+
+    auto swap_pairs = [&](biscuit::Vec out, biscuit::Vec in) {
+        rec.setVectorState(SEW::E64, elements / 2);
+        if (Extensions::Zvbb) {
+            as.VROR(out, in, 32);
+        } else {
+            as.LI(address, 32);
+            as.VSRL(temp, in, address);
+            as.VSLL(out, in, address);
+            as.VOR(out, out, temp);
+        }
+        rec.setVectorState(SEW::E32, elements);
+    };
+
+    auto swap_halves = [&](biscuit::Vec out, biscuit::Vec in) {
+        rec.setVectorState(SEW::E64, elements / 2);
+        as.ADDI(address, constants, offsetof(VectorConstants, dpps_swap_halves));
+        as.VLE64(temp, address);
+        as.VRGATHER(out, in, temp);
+        rec.setVectorState(SEW::E32, elements);
+    };
+
+    rec.setVectorState(SEW::E32, elements);
+    as.VFMUL(sum, a, b);
+    if (mul_bits != 0xF) {
+        load_dpps_mask(temp, mul_bits);
+        as.VAND(sum, sum, temp);
+    }
+    swap_pairs(swapped, sum);
+    as.VFADD(sum, swapped, sum);
+    swap_halves(swapped, sum);
+    as.VFADD(sum, sum, swapped);
+
+    if (!g_config.unsafe_math) {
+        biscuit::GPR first_nan = rec.scratch();
+        biscuit::GPR quiet_bit = rec.scratch();
+        biscuit::GPR default_nan = rec.scratch();
+        biscuit::Vec quieted = rec.scratchVec();
+
+        auto fix_nans = [&](biscuit::Vec result, biscuit::Vec first, biscuit::Vec second) {
+            dotProductFixNaNs(as, result, first, second, quieted, quiet_bit, default_nan);
+        };
+
+        // If any of the results are NaN, rerun the calculation with NaN checks on each operation
+        Label done;
+        as.VMFNE(temp, sum, sum);
+        as.VFIRST(first_nan, temp);
+        as.BLTZ(first_nan, &done);
+
+        as.LI(quiet_bit, 0x00400000);
+        as.LI(default_nan, 0xFFC00000);
+        as.VFMUL(sum, a, b);
+        fix_nans(sum, a, b);
+        if (mul_bits != 0xF) {
+            load_dpps_mask(temp, mul_bits);
+            as.VAND(sum, sum, temp);
+        }
+        swap_pairs(swapped, sum);
+        as.VFADD(temp, swapped, sum);
+        fix_nans(temp, swapped, sum);
+        as.VMV1R(sum, temp);
+        swap_halves(swapped, sum);
+        as.VFADD(temp, sum, swapped);
+        fix_nans(temp, sum, swapped);
+        as.VMV1R(sum, temp);
+
+        as.Bind(&done);
+        rec.v0Modified();
+    }
+
+    if (result_bits != 0xF) {
+        load_dpps_mask(temp, result_bits);
+        as.VAND(dst, sum, temp);
+    } else {
+        as.VMV(dst, sum);
+    }
+}
+
+FAST_HANDLE(DPPS) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 immediate = rec.getImmediate(&operands[2]);
+    DPPS_impl(rec, as, dst, dst, src, immediate, 4);
+    rec.setVec(&operands[0], dst);
+}
 
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b1111;
+static void DPPD_impl(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec a, biscuit::Vec b, u8 imm) {
+    u8 mul_bits = (imm >> 4) & 0b11;
+    u8 result_bits = imm & 0b11;
 
-    rec.setVectorState(SEW::E32, 4);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, dst, src, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(dst, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(dst, dst, dst, VecMask::Yes);
-    } else {
-        // Using all elements
+    if (mul_bits == 0 || result_bits == 0) {
+        rec.setVectorState(SEW::E64, 2);
+        as.VMV(dst, 0);
+        return;
     }
 
-    rec.setVec(&operands[0], dst);
-    rec.v0Modified();
+    biscuit::GPR constants = rec.scratch();
+    biscuit::GPR address = rec.scratch();
+    biscuit::Vec sum = rec.scratchVec();
+    biscuit::Vec swapped = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
+
+    if (mul_bits != 0b11 || result_bits != 0b11) {
+        as.LD(constants, offsetof(felix86_frame, vector_constants), sp);
+    }
+
+    auto load_dppd_mask = [&](biscuit::Vec out, u8 bits) {
+        as.ADDI(address, constants, offsetof(VectorConstants, dppd_masks) + bits * sizeof(VectorConstants::dppd_masks[0]));
+        as.VLE64(out, address);
+    };
+
+    auto swap = [&](biscuit::Vec out, biscuit::Vec in) {
+        as.VSLIDEDOWN(out, in, 1);
+        as.VSLIDEUP(out, in, 1);
+    };
+
+    rec.setVectorState(SEW::E64, 2);
+    as.VFMUL(sum, a, b);
+    if (mul_bits != 0b11) {
+        load_dppd_mask(temp, mul_bits);
+        as.VAND(sum, sum, temp);
+    }
+    swap(swapped, sum);
+    as.VFADD(sum, sum, swapped);
+
+    if (!g_config.unsafe_math) {
+        biscuit::GPR first_nan = rec.scratch();
+        biscuit::GPR quiet_bit = rec.scratch();
+        biscuit::GPR default_nan = rec.scratch();
+        biscuit::Vec quieted = rec.scratchVec();
+
+        Label done;
+        as.VMFNE(temp, sum, sum);
+        as.VFIRST(first_nan, temp);
+        as.BLTZ(first_nan, &done);
+
+        as.LI(quiet_bit, 0x0008000000000000);
+        as.LI(default_nan, 0xFFF8000000000000);
+        as.VFMUL(sum, a, b);
+        dotProductFixNaNs(as, sum, a, b, quieted, quiet_bit, default_nan);
+        if (mul_bits != 0b11) {
+            load_dppd_mask(temp, mul_bits);
+            as.VAND(sum, sum, temp);
+        }
+        swap(swapped, sum);
+        as.VFADD(temp, sum, swapped);
+        dotProductFixNaNs(as, temp, sum, swapped, quieted, quiet_bit, default_nan);
+        as.VMV1R(sum, temp);
+
+        as.Bind(&done);
+        rec.v0Modified();
+    }
+
+    if (result_bits != 0b11) {
+        load_dppd_mask(temp, result_bits);
+        as.VAND(dst, sum, temp);
+    } else {
+        as.VMV(dst, sum);
+    }
 }
 
 FAST_HANDLE(DPPD) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 immediate = rec.getImmediate(&operands[2]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b11;
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, dst, src, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(dst, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(dst, dst, dst, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
+    DPPD_impl(rec, as, dst, dst, src, immediate);
     rec.setVec(&operands[0], dst);
-    rec.v0Modified();
 }
 
 FAST_HANDLE(PSHUFLW) {
@@ -8314,8 +8459,10 @@ FAST_HANDLE(PALIGNR) {
 }
 
 FAST_HANDLE(BSF) {
+    x86_ref_e dst_ref = rec.zydisToRef(operands[0].reg.value);
+    u8 old_dst_width = rec.knownZextWidth(dst_ref);
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[1]), rec.getSize(&operands[1]));
+    biscuit::GPR src = rec.getGPR(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
     (void)dst; // must be loaded since conditional code follows
     biscuit::GPR zf = rec.flag(X86_REF_ZF);
@@ -8326,9 +8473,10 @@ FAST_HANDLE(BSF) {
 
     as.CTZ(result, src);
 
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, 8);
 
     as.Bind(&end);
+    rec.markGPRJoin(dst_ref, old_dst_width);
 }
 
 FAST_HANDLE(TZCNT) {
@@ -8336,8 +8484,6 @@ FAST_HANDLE(TZCNT) {
         // Unlike 32/64-bit operands, there's no CTZH
         // To avoid having to do a branch, we can insert the 16th bit to the src
         // If the src operand is 0, the CTZW will return 16 because it found that bit
-        x86_ref_e dst_ref = rec.zydisToRef(operands[0].reg.value);
-        biscuit::GPR dst = Allocations::allocatedGPR(dst_ref); // don't zext
         biscuit::GPR src;
         if (operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
             src = rec.getGPR(&operands[1], X86_SIZE_QWORD); // don't zext this either, we will insert a bit anyway
@@ -8357,13 +8503,9 @@ FAST_HANDLE(TZCNT) {
 
         biscuit::GPR result = rec.scratch();
         biscuit::GPR modified_src = rec.scratch();
-        biscuit::GPR modified_dst = rec.scratch();
         as.BSETI(modified_src, src, 16);
         as.CTZW(result, modified_src);
-        as.SRLI(modified_dst, dst, 16);
-        as.SLLI(modified_dst, modified_dst, 16);
-        as.OR(dst, modified_dst, result);
-        rec.setGPR(dst_ref, X86_SIZE_QWORD, dst);
+        rec.setGPR(&operands[0], result, 8);
 
         if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
             biscuit::GPR zf = rec.flag(X86_REF_ZF);
@@ -8395,7 +8537,7 @@ FAST_HANDLE(TZCNT) {
         } else {
             as.CTZ(dst, src);
         }
-        rec.setGPR(dst_ref, X86_SIZE_QWORD, dst);
+        rec.setGPR(&operands[0], dst, 8);
 
         if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
             biscuit::GPR zf = rec.flag(X86_REF_ZF);
@@ -8569,7 +8711,7 @@ FAST_HANDLE(BLSR) {
 
     if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
         biscuit::GPR cf = rec.flag(X86_REF_CF);
-        as.SEQZ(cf, rec.zextIfDirty32(src, rec.getSize(&operands[1])));
+        as.SEQZ(cf, src);
     }
 
     if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
@@ -8596,7 +8738,7 @@ FAST_HANDLE(BLSI) {
 
     if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
         biscuit::GPR cf = rec.flag(X86_REF_CF);
-        as.SNEZ(cf, rec.zextIfDirty32(src, rec.getSize(&operands[1])));
+        as.SNEZ(cf, src);
     }
 
     if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
@@ -8623,7 +8765,7 @@ FAST_HANDLE(BLSMSK) {
 
     if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
         biscuit::GPR cf = rec.flag(X86_REF_CF);
-        as.SEQZ(cf, rec.zextIfDirty32(src, rec.getSize(&operands[1])));
+        as.SEQZ(cf, src);
     }
 
     if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
@@ -8642,7 +8784,7 @@ FAST_HANDLE(BLSMSK) {
 }
 
 FAST_HANDLE(BEXTR) {
-    biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[1]), rec.getSize(&operands[1]));
+    biscuit::GPR src = rec.getGPR(&operands[1]);
     biscuit::GPR control = rec.getGPR(&operands[2], X86_SIZE_QWORD);
     biscuit::GPR result = rec.scratch();
     biscuit::GPR start = rec.scratch();
@@ -8732,7 +8874,7 @@ FAST_HANDLE(SARX) {
 
 FAST_HANDLE(RORX) {
     biscuit::GPR dst = rec.getGPR(&operands[0], X86_SIZE_QWORD);
-    biscuit::GPR src = rec.getGPR(&operands[1]);
+    biscuit::GPR src = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
     u8 shift = rec.getImmediate(&operands[2]);
     if (operands[0].size == 64) {
         shift &= 0x3F;
@@ -8764,13 +8906,12 @@ FAST_HANDLE(MULX) {
         rec.setGPR(&operands[1], lo_dst);
         rec.setGPR(&operands[0], hi_dst);
     } else if (operands[0].size == 32) {
-        biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[2]), X86_SIZE_DWORD);
-        biscuit::GPR rdx = rec.zextIfDirty32(rec.getGPR(X86_REF_RDX, X86_SIZE_DWORD), X86_SIZE_DWORD);
+        biscuit::GPR src = rec.getGPR(&operands[2]);
+        biscuit::GPR rdx = rec.getGPR(X86_REF_RDX, X86_SIZE_DWORD);
         as.MUL(lo_dst, src, rdx);
         as.SRLI(hi_dst, lo_dst, 32);
-        as.ZEXTW(lo_dst, lo_dst);
-        rec.setGPR(operands[1].reg.value, X86_SIZE_QWORD, lo_dst);
-        rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, hi_dst);
+        rec.setGPR(&operands[1], lo_dst);
+        rec.setGPR(&operands[0], hi_dst, 32);
     } else {
         UNREACHABLE();
     }
@@ -8807,16 +8948,9 @@ FAST_HANDLE(ADOX) {
         // ADOX sets the OF flag based on unsigned addition, unlike ADD/ADC
         biscuit::GPR temp = rec.scratch();
         biscuit::GPR temp2 = rec.scratch();
-        if (rec.isDirty32(dst, size)) {
-            rec.zext(temp, result, size);
-            rec.zext(temp2, dst, size);
-            as.SLTU(temp, temp, temp2);
-            rec.zext(temp2, result_2, size);
-        } else {
-            rec.zext(temp, result, size);
-            rec.zext(temp2, result_2, size);
-            as.SLTU(temp, temp, dst);
-        }
+        rec.zext(temp, result, size);
+        rec.zext(temp2, result_2, size);
+        as.SLTU(temp, temp, dst);
         as.SLTU(temp2, temp2, of);
         as.OR(of, temp, temp2);
         rec.popScratch();
@@ -8851,7 +8985,7 @@ FAST_HANDLE(ADOX) {
 FAST_HANDLE(PEXT) {
     WARN_ONCE("This program uses PEXT");
     biscuit::GPR data = rec.getGPR(&operands[1], X86_SIZE_QWORD);
-    biscuit::GPR mask = rec.zextIfDirty32(rec.getGPR(&operands[2]), rec.getSize(&operands[2]));
+    biscuit::GPR mask = rec.getGPR(&operands[2]);
     biscuit::GPR mask_temp = rec.scratch();
     biscuit::GPR neg2 = rec.scratch();
     biscuit::GPR bit = rec.scratch();
@@ -8975,8 +9109,10 @@ static void BSR(Recompiler& rec, Assembler& as, biscuit::GPR result, biscuit::GP
 }
 
 FAST_HANDLE(BSR) {
+    x86_ref_e dst_ref = rec.zydisToRef(operands[0].reg.value);
+    u8 old_dst_width = rec.knownZextWidth(dst_ref);
     biscuit::GPR result = rec.scratch();
-    biscuit::GPR src = rec.zextIfDirty32(rec.getGPR(&operands[1]), rec.getSize(&operands[1]));
+    biscuit::GPR src = rec.getGPR(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
     (void)dst; // must be loaded since conditional code follows
     biscuit::GPR zf = rec.flag(X86_REF_ZF);
@@ -8985,9 +9121,10 @@ FAST_HANDLE(BSR) {
     as.SEQZ(zf, src);
     as.BEQZ(src, &end);
     BSR(rec, as, result, src, instruction.operand_width);
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, 8);
 
     as.Bind(&end);
+    rec.markGPRJoin(dst_ref, old_dst_width);
 }
 
 FAST_HANDLE(LZCNT) {
@@ -9020,16 +9157,12 @@ FAST_HANDLE(LZCNT) {
     biscuit::GPR result;
     if (instruction.operand_width == 16) {
         result = rec.scratch();
-        biscuit::GPR modified_dst = rec.scratch();
         if (!zexted) {
             as.ZEXTH(zexted_src, src);
         }
         as.CLZW(result, zexted_src);
         as.ADDI(result, result, -16); // top 16 bits are zero in clzw
-        as.SRLI(modified_dst, dst, 16);
-        as.SLLI(modified_dst, modified_dst, 16);
-        as.OR(dst, modified_dst, result);
-        rec.setGPR(dst_ref, X86_SIZE_QWORD, dst);
+        rec.setGPR(&operands[0], result, 8);
     } else if (instruction.operand_width == 32 || instruction.operand_width == 64) {
         if (instruction.operand_width == 32) {
             as.CLZW(dst, src);
@@ -9037,7 +9170,7 @@ FAST_HANDLE(LZCNT) {
             as.CLZ(dst, src);
         }
         result = dst;
-        rec.setGPR(dst_ref, X86_SIZE_QWORD, dst);
+        rec.setGPR(&operands[0], dst, 8);
     } else {
         UNREACHABLE();
     }
@@ -9067,7 +9200,7 @@ FAST_HANDLE(POPCNT) {
 
     POPCNT(rec, as, result, src, instruction.operand_width);
 
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, 8);
 
     if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
         biscuit::GPR zf = rec.flag(X86_REF_ZF);
@@ -9106,12 +9239,11 @@ FAST_HANDLE(BSWAP) {
         WARN("BSWAP with word: %lx", rip);
         as.REV8(temp, dst);
         as.SRLI(temp, temp, 48);
-        rec.setGPR(&operands[0], temp);
+        rec.setGPR(&operands[0], temp, 16);
         return;
     }
 
-    x86_ref_e ref = rec.zydisToRef(operands[0].reg.value);
-    rec.setGPR(ref, X86_SIZE_QWORD, dst);
+    rec.setGPR(&operands[0], dst, instruction.operand_width == 32 ? 32 : 64);
 }
 
 FAST_HANDLE(MOVBE) {
@@ -9135,7 +9267,7 @@ FAST_HANDLE(MOVBE) {
         as.SRLI(temp, temp, 48);
     }
 
-    rec.setGPR(&operands[0], temp);
+    rec.setGPR(&operands[0], temp, rec.getBitSize(size));
 }
 
 FAST_HANDLE(MOVLPS) {
@@ -9212,7 +9344,7 @@ FAST_HANDLE(ROL) {
         }
     } else {
         x86_size_e size = rec.getSize(&operands[0]);
-        biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+        biscuit::GPR dst = rec.getGPR(&operands[0]);
         biscuit::GPR src = rec.getGPR(&operands[1]);
         biscuit::GPR count = rec.scratch();
 
@@ -9284,7 +9416,7 @@ FAST_HANDLE(ROR) {
         }
     } else {
         x86_size_e size = rec.getSize(&operands[0]);
-        biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+        biscuit::GPR dst = rec.getGPR(&operands[0]);
         biscuit::GPR src = rec.getGPR(&operands[1]);
         biscuit::GPR count = rec.scratch();
 
@@ -9578,7 +9710,7 @@ FAST_HANDLE(PSRAD) {
 
 FAST_HANDLE(MASKMOVDQU) {
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
-    biscuit::GPR address = rec.zextIfDirty32(rec.getGPR(X86_REF_RDI, address_width), address_width);
+    biscuit::GPR address = rec.getGPR(X86_REF_RDI, address_width);
     biscuit::Vec data = rec.getVec(&operands[0]);
     biscuit::Vec mask = rec.getVec(&operands[1]);
     biscuit::GPR imm = rec.scratch();
@@ -9591,7 +9723,7 @@ FAST_HANDLE(MASKMOVDQU) {
 
 FAST_HANDLE(MASKMOVQ) {
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
-    biscuit::GPR address = rec.zextIfDirty32(rec.getGPR(X86_REF_RDI, address_width), address_width);
+    biscuit::GPR address = rec.getGPR(X86_REF_RDI, address_width);
     biscuit::Vec data = rec.getVec(&operands[0]);
     biscuit::Vec mask = rec.getVec(&operands[1]);
     biscuit::GPR imm = rec.scratch();
@@ -9824,7 +9956,7 @@ FAST_HANDLE(PEXTRB) {
     as.VMV_XS(result, temp);
     rec.zext(result, result, X86_SIZE_BYTE);
 
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, 8);
 }
 
 FAST_HANDLE(PEXTRW) {
@@ -9839,7 +9971,7 @@ FAST_HANDLE(PEXTRW) {
     as.VMV_XS(result, temp);
     rec.zext(result, result, X86_SIZE_WORD);
 
-    rec.setGPR(&operands[0], result);
+    rec.setGPR(&operands[0], result, 16);
 }
 
 FAST_HANDLE(PEXTRD) {
@@ -9869,10 +10001,11 @@ FAST_HANDLE(PEXTRQ) {
 }
 
 FAST_HANDLE(CMPXCHG_lock) {
+    u8 old_rax_width = rec.knownZextWidth(X86_REF_RAX);
     x86_size_e size = rec.zydisToSize(instruction.operand_width);
     biscuit::GPR address = rec.lea(&operands[0]);
     biscuit::GPR src = rec.getGPR(&operands[1]);
-    biscuit::GPR rax = rec.zextIfDirty32(rec.getGPR(X86_REF_RAX, size), size);
+    biscuit::GPR rax = rec.getGPR(X86_REF_RAX, size);
     biscuit::GPR dst = rec.scratch();
 
     switch (size) {
@@ -10116,6 +10249,7 @@ FAST_HANDLE(CMPXCHG_lock) {
     rec.setGPR(X86_REF_RAX, size, dst);
 
     as.Bind(&dont_set);
+    rec.markGPRJoin(X86_REF_RAX, old_rax_width);
 }
 
 FAST_HANDLE(CMPXCHG) {
@@ -10123,10 +10257,13 @@ FAST_HANDLE(CMPXCHG) {
         return fast_CMPXCHG_lock(rec, as, state);
     }
 
+    x86_ref_e dst_ref = rec.zydisToRef(operands[0].reg.value);
+    u8 old_rax_width = rec.knownZextWidth(X86_REF_RAX);
+    u8 old_dst_width = rec.knownZextWidth(dst_ref);
     x86_size_e size = rec.zydisToSize(instruction.operand_width);
-    biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), size);
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::GPR src = rec.getGPR(&operands[1]);
-    biscuit::GPR rax = rec.zextIfDirty32(rec.getGPR(X86_REF_RAX, size), size);
+    biscuit::GPR rax = rec.getGPR(X86_REF_RAX, size);
 
     Label end, equal;
 
@@ -10146,6 +10283,8 @@ FAST_HANDLE(CMPXCHG) {
     rec.setGPR(&operands[0], src);
 
     as.Bind(&end);
+    rec.markGPRJoin(X86_REF_RAX, old_rax_width);
+    rec.markGPRJoin(dst_ref, old_dst_width);
 }
 
 static void SCALAR(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, u8 vlen,
@@ -10216,59 +10355,43 @@ FAST_HANDLE(MULSD) {
 }
 
 FAST_HANDLE(MINSS) {
-    if (g_config.unsafe_math)
-        SCALAR(rec, rip, as, instruction, operands, SEW::E32, 1, &Assembler::VFMIN);
-    else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 1);
-        as.VMFLT(v0, dst, src);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 1);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MINSD) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E64, 1, &Assembler::VFMIN);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 1);
-        as.VMFLT(v0, dst, src);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E64, 1);
+    as.VMFLT(v0, dst, src);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MAXSS) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E32, 1, &Assembler::VFMAX);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 1);
-        as.VMFLT(v0, src, dst);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 1);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(MAXSD) {
-    if (g_config.unsafe_math) {
-        SCALAR(rec, rip, as, instruction, operands, SEW::E64, 1, &Assembler::VFMAX);
-    } else {
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E64, 1);
-        as.VMFLT(v0, src, dst);
-        as.VMERGE(dst, src, dst);
-        rec.v0Modified();
-        rec.setVec(&operands[0], dst);
-    }
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E64, 1);
+    as.VMFLT(v0, src, dst);
+    as.VMERGE(dst, src, dst);
+    rec.v0Modified();
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTSI2SD) {
@@ -10533,7 +10656,7 @@ FAST_HANDLE(XLAT) {
         }
         }
         rec.readMemory(dest, address, 0, X86_SIZE_BYTE);
-        rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE, dest);
+        rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE, dest, 8);
     } else {
         ASSERT(operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY);
         ZydisRegister seg = operands[0].mem.segment;
@@ -10576,7 +10699,7 @@ FAST_HANDLE(XLAT) {
         as.ADD(address, address, segment);
         as.ZEXTW(address, address);
         rec.readMemory(dest, address, 0, X86_SIZE_BYTE);
-        rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE, dest);
+        rec.setGPR(X86_REF_RAX, X86_SIZE_BYTE, dest, 8);
     }
 }
 
@@ -10592,7 +10715,7 @@ FAST_HANDLE(SMSW) {
         as.OR(reg, reg, data);
         rec.setGPR(rec.zydisToRef(operands[0].reg.value), X86_SIZE_QWORD, reg);
     } else {
-        rec.setGPR(&operands[0], data);
+        rec.setGPR(&operands[0], data, 32);
     }
 }
 
@@ -10634,8 +10757,8 @@ FAST_HANDLE(XGETBV) {
     as.C_UNDEF();
     as.Bind(&is_zero);
     as.LI(scratch, get_xfeature_enabled_mask());
-    rec.setGPR(X86_REF_RAX, X86_SIZE_QWORD, scratch);
-    rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, x0);
+    rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, scratch, 32);
+    rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, x0, 8);
 }
 
 FAST_HANDLE(MOVSS) {
@@ -11183,7 +11306,7 @@ FAST_HANDLE(CRC32) {
     as.CLMUL(crc, crc, rmu);
     as.CLMULH(crc, crc, rp);
     if (bits == 16 || bits == 8) {
-        as.SRLI(temp, rec.zextIfDirty32(initial, X86_SIZE_DWORD, temp), bits);
+        as.SRLI(temp, initial, bits);
         as.XOR(crc, crc, temp);
     }
     rec.setGPR(&operands[0], crc);
@@ -11548,7 +11671,7 @@ FAST_HANDLE(XADD_lock_32) {
         }
     }
 
-    rec.setGPR(operands[1].reg.value, X86_SIZE_QWORD, dst);
+    rec.setGPR(&operands[1], dst, 32);
 }
 
 FAST_HANDLE(XADD_lock_64) {
@@ -11989,7 +12112,7 @@ FAST_HANDLE(RCL) {
 }
 
 FAST_HANDLE(RCR) {
-    biscuit::GPR dst = rec.zextIfDirty32(rec.getGPR(&operands[0]), rec.getSize(&operands[0]));
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::GPR dst_temp = rec.scratch();
     biscuit::GPR shift = rec.getGPR(&operands[1]);
     biscuit::GPR cf = rec.flag(X86_REF_CF);
@@ -12154,6 +12277,10 @@ FAST_HANDLE(POPA) {
         rec.readMemory(edx, esp, stack_offset * i++, reg_size);
         rec.readMemory(ecx, esp, stack_offset * i++, reg_size);
         rec.readMemory(eax, esp, stack_offset * i++, reg_size);
+    }
+
+    for (x86_ref_e ref : {X86_REF_RAX, X86_REF_RCX, X86_REF_RDX, X86_REF_RBX, X86_REF_RBP, X86_REF_RSI, X86_REF_RDI}) {
+        rec.markGPR(ref, reg_size, rec.getBitSize(reg_size));
     }
 
     as.ADDI(esp, esp, stack_offset * 8);
@@ -12336,95 +12463,343 @@ FAST_HANDLE(SHRD) {
     rec.setGPR(&operands[0], result);
 }
 
-static void PCMPXSTRX(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, pcmpxstrx type) {
-    u8 control = operands[2].imm.value.u;
-    if (type == pcmpxstrx::ImplicitIndex && (control & 0x7c) == 0x0c) {
-        // Equal ordered, used in MSVC strstr, seen in Monster Hunter World
-        bool words = control & 1;
-        SEW sew = words ? SEW::E16 : SEW::E8;
-        int lanes = words ? 8 : 16;
-        // Around 25% faster to use MF2 on K3
-        LMUL grouping = Extensions::VLEN >= 256 ? LMUL::MF2 : LMUL::M1;
-        biscuit::Label loop, loop_done, skip, done;
-        biscuit::Vec needle = rec.getVec(&operands[0]);
-        biscuit::Vec haystack = rec.getVec(&operands[1]);
-        biscuit::Vec haystack_mask = rec.scratchVec();
-        biscuit::Vec slide_haystack = rec.scratchVec();
-        biscuit::Vec broadcast_needle = rec.scratchVec();
-        biscuit::Vec haystack_null = rec.scratchVec();
-        biscuit::GPR lanes_temp = rec.scratch();
-        biscuit::GPR count = rec.scratch();
-        biscuit::GPR result = rec.scratch();
-        biscuit::GPR sub_count = rec.scratch();
-        rec.setVectorState(sew, lanes, grouping);
-        as.VMV(v0, -1);
-        as.VMSEQ(haystack_null, haystack, 0);
-        as.VMSBF(haystack_mask, haystack_null); // keep only elements before null
-        as.VMSEQ(broadcast_needle, needle, 0);
-        as.VFIRST(count, broadcast_needle);
-        as.LI(lanes_temp, lanes);
-        as.MINU(count, count, lanes_temp); // clamp if vfirst produced -1
-        if (rec.shouldEmitFlag(rip, X86_REF_SF)) {
-            biscuit::GPR sf = rec.flag(X86_REF_SF);
-            as.SLTU(sf, count, lanes_temp);
-        }
-        as.BEQZ(count, &skip);
+static void PCMPISTRI_RVV(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedOperand* operands, u8 control) {
+    enum { EqualAny = 0, Ranges = 1, EqualEach = 2, EqualOrdered = 3 };
+    const bool words = control & 1;
+    const bool is_signed = control & 2;
+    const int mode = (control >> 2) & 3;
+    const int polarity = (control >> 4) & 3;
+    const bool msb = control & 0x40;
+    const int lanes = words ? 8 : 16;
+    const SEW sew = words ? SEW::E16 : SEW::E8;
+    const SEW mask_sew = words ? SEW::E8 : SEW::E16;
+    const LMUL grouping = Extensions::VLEN >= 256 ? LMUL::MF2 : LMUL::M1;
 
-        // Check for an early out, if nothing matches with the first element of the needle
-        as.VRGATHER(broadcast_needle, needle, 0);
-        as.VMSEQ(slide_haystack, broadcast_needle, haystack);
-        as.VMAND(haystack_mask, slide_haystack, haystack_mask);
-        as.VFIRST(result, haystack_mask);
-        as.BLTZ(result, &done);
-        as.VMAND(v0, haystack_mask, haystack_mask);
+    const bool need_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
+    const bool need_zf = rec.shouldEmitFlag(rip, X86_REF_ZF);
+    const bool need_sf = rec.shouldEmitFlag(rip, X86_REF_SF);
+    const bool need_of = rec.shouldEmitFlag(rip, X86_REF_OF);
 
-        as.ADDI(count, count, -1);
-        as.BEQZ(count, &loop_done);
+    biscuit::Vec needle = rec.getVec(&operands[0]);
+    biscuit::Vec haystack = rec.getVec(&operands[1]);
+    const bool same = operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].reg.value == operands[0].reg.value;
 
-        // Loop backwards, broadcast needle element, slide haystack, compare
-        // The elements are compared and masked by v0 on each iteration
-        // We do it backwards rather than forwards because mask operations treat
-        // tail elements as always agnostic which means they could be set to ones as VL shrinks.
-        as.Bind(&loop);
-        as.SUB(sub_count, lanes_temp, count);
-        as.VSETVLI(x0, sub_count, sew, grouping);
-        as.VSLIDEDOWN(slide_haystack, haystack, count);
-        as.VRGATHER(broadcast_needle, needle, count);
-        as.VMSEQ(v0, broadcast_needle, slide_haystack, VecMask::Yes);
-        as.ADDI(count, count, -1);
-        as.BNEZ(count, &loop);
-        as.Bind(&loop_done);
+    biscuit::GPR g0 = rec.scratch();
+    biscuit::GPR g1 = rec.scratch();
+    biscuit::GPR g2 = rec.scratch();
+    biscuit::GPR g3 = rec.scratch();
+    biscuit::GPR g4 = rec.scratch();
+    biscuit::GPR g5 = rec.scratch();
+    biscuit::GPR ecx = rec.scratch();
+    biscuit::Vec hay_null = rec.scratchVec();
+    biscuit::Vec valid_b = rec.scratchVec();
+    biscuit::Vec r = rec.scratchVec();
+    biscuit::Vec t1v = rec.scratchVec();
+    biscuit::Vec t2v = rec.scratchVec();
+    biscuit::Vec t3v = rec.scratchVec();
+    biscuit::Label nomatch, end;
+    bool use_nomatch = false;
 
-        rec.resetVectorState();
-        rec.setVectorState(sew, lanes, grouping);
-        as.VMAND(v0, v0, haystack_mask);
-        as.Bind(&skip); // In the case needle is empty, jump here and vfirst will set result to 0 as v0 is all ones
-        as.VFIRST(result, v0);
-        as.Bind(&done);
-        as.MINU(result, result, lanes_temp); // clamp if vfirst produced -1 to what x86 expects
-        rec.v0Modified();
+    rec.setVectorState(sew, lanes, grouping);
+    as.VMSEQ(hay_null, haystack, 0);
 
-        if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
-            biscuit::GPR cf = rec.flag(X86_REF_CF);
-            as.SLTU(cf, result, lanes_temp); // if result == lanes_temp then vfirst dealt with zero
-        }
-        if (rec.shouldEmitFlag(rip, X86_REF_OF)) {
-            biscuit::GPR of = rec.flag(X86_REF_OF);
-            as.SEQZ(of, result);
-        }
-        if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
+    auto emit_zf = [&]() {
+        if (need_zf) {
             biscuit::GPR zf = rec.flag(X86_REF_ZF);
-            as.VPOPC(zf, haystack_null);
+            as.VPOPC(zf, hay_null);
             as.SNEZ(zf, zf);
         }
+    };
+
+    auto emit_sf_from = [&](biscuit::Vec needle_null) {
+        if (need_sf) {
+            biscuit::GPR sf = rec.flag(X86_REF_SF);
+            as.VPOPC(sf, needle_null);
+            as.SNEZ(sf, sf);
+        }
+    };
+
+    auto clear_af_pf = [&]() {
         if (rec.shouldEmitFlag(rip, X86_REF_AF)) {
             rec.clearFlag(X86_REF_AF);
         }
         if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
             rec.clearFlag(X86_REF_PF);
         }
+    };
 
-        rec.setGPR(X86_REF_RCX, X86_SIZE_QWORD, result);
+    auto finish_from_mask = [&](biscuit::Vec result) {
+        rec.setVectorState(mask_sew, 1, grouping);
+        as.VMV_XS(g0, result);
+        if (!msb) {
+            as.BSETI(g0, g0, lanes);
+            as.CTZ(ecx, g0);
+            if (need_cf) {
+                as.SLTIU(rec.flag(X86_REF_CF), ecx, lanes);
+            }
+            if (need_of) {
+                as.SEQZ(rec.flag(X86_REF_OF), ecx);
+            }
+        } else {
+            if (words) {
+                as.ANDI(g0, g0, 0xFF);
+            } else {
+                as.ZEXTH(g0, g0);
+            }
+            if (need_cf) {
+                as.SNEZ(rec.flag(X86_REF_CF), g0);
+            }
+            if (need_of) {
+                as.ANDI(rec.flag(X86_REF_OF), g0, 1);
+            }
+            as.CLZ(ecx, g0);
+            as.XORI(ecx, ecx, 63);
+            as.LI(g1, lanes);
+            as.MINU(ecx, ecx, g1);
+        }
+    };
+
+    auto apply_polarity = [&](biscuit::Vec intres1) -> biscuit::Vec {
+        if (polarity == 1) {
+            as.VMNAND(t1v, intres1, intres1);
+            return t1v;
+        } else if (polarity == 3) {
+            as.VMXOR(t1v, intres1, valid_b);
+            return t1v;
+        }
+        return intres1;
+    };
+
+    auto emit_needle_count = [&]() {
+        as.VMSEQ(t3v, needle, 0);
+        emit_sf_from(t3v);
+        as.VFIRST(g2, t3v);
+    };
+
+    auto emit_equal_any_mask = [&]() {
+        biscuit::Label none, loop, cont;
+        emit_needle_count();
+        as.VRGATHER(t1v, needle, 0);
+        as.VRGATHER(t2v, needle, 1);
+        as.VMSEQ(r, haystack, t1v);
+        as.VMSEQ(t1v, haystack, t2v);
+        as.VMOR(r, r, t1v);
+        as.LI(g3, lanes);
+        as.MINU(g2, g2, g3);
+        as.BEQZ(g2, &none);
+        as.LI(g3, 2);
+        as.BLEU(g2, g3, &cont);
+        as.Bind(&loop);
+        as.ADDI(g2, g2, -1);
+        as.VRGATHER(t1v, needle, g2);
+        as.VMSEQ(t1v, haystack, t1v);
+        as.VMOR(r, r, t1v);
+        as.BNE(g2, g3, &loop);
+        as.J(&cont);
+        as.Bind(&none);
+        as.VMCLR(r);
+        as.Bind(&cont);
+    };
+
+    auto emit_range_pair = [&](biscuit::Vec dst) {
+        if (is_signed) {
+            as.VMSLT(dst, haystack, t1v);
+            as.VMSLE(t1v, haystack, t2v);
+        } else {
+            as.VMSLTU(dst, haystack, t1v);
+            as.VMSLEU(t1v, haystack, t2v);
+        }
+        as.VMANDNOT(dst, t1v, dst);
+    };
+
+    auto emit_ranges_mask = [&]() {
+        biscuit::Label none, loop, cont;
+        emit_needle_count();
+        as.VRGATHER(t1v, needle, 0);
+        as.VRGATHER(t2v, needle, 1);
+        emit_range_pair(r);
+        as.LI(g3, lanes);
+        as.MINU(g2, g2, g3);
+        as.LI(g3, 2);
+        as.BLTU(g2, g3, &none);
+        as.ANDI(g4, g2, -2);
+        as.BEQ(g4, g3, &cont);
+        as.Bind(&loop);
+        as.ADDI(g4, g4, -2);
+        as.ADDI(g5, g4, 1);
+        as.VRGATHER(t1v, needle, g4);
+        as.VRGATHER(t2v, needle, g5);
+        emit_range_pair(t3v);
+        as.VMOR(r, r, t3v);
+        as.BNE(g4, g3, &loop);
+        as.J(&cont);
+        as.Bind(&none);
+        as.VMCLR(r);
+        as.Bind(&cont);
+    };
+
+    if (mode == EqualEach && same) {
+        if (polarity == 3) {
+            rec.setVectorState(mask_sew, 1, grouping);
+            as.VMV_XS(g0, hay_null);
+            if (words) {
+                as.ANDI(g0, g0, 0xFF);
+            } else {
+                as.ZEXTH(g0, g0);
+            }
+            as.SNEZ(g1, g0);
+            if (!msb) {
+                as.BSETI(g2, g0, lanes);
+                as.CTZ(ecx, g2);
+                if (need_of) {
+                    as.SEQZ(rec.flag(X86_REF_OF), ecx);
+                }
+            } else {
+                as.LI(ecx, lanes);
+                as.SUB(ecx, ecx, g1);
+                if (need_of) {
+                    as.ANDI(rec.flag(X86_REF_OF), g0, 1);
+                }
+            }
+            if (need_cf) {
+                as.MV(rec.flag(X86_REF_CF), g1);
+            }
+            if (need_zf) {
+                as.MV(rec.flag(X86_REF_ZF), g1);
+            }
+            if (need_sf) {
+                as.MV(rec.flag(X86_REF_SF), g1);
+            }
+        } else {
+            bool all_ones = polarity != 1;
+            emit_zf();
+            if (need_sf) {
+                biscuit::GPR sf = rec.flag(X86_REF_SF);
+                as.VPOPC(sf, hay_null);
+                as.SNEZ(sf, sf);
+            }
+            as.LI(ecx, all_ones ? (msb ? lanes - 1 : 0) : lanes);
+            if (need_cf) {
+                as.LI(rec.flag(X86_REF_CF), all_ones ? 1 : 0);
+            }
+            if (need_of) {
+                as.LI(rec.flag(X86_REF_OF), all_ones ? 1 : 0);
+            }
+        }
+    } else if (mode == EqualEach && polarity == 1 && !msb) {
+        emit_zf();
+        as.VMSEQ(t2v, needle, 0);
+        emit_sf_from(t2v);
+        as.VMOR(t2v, t2v, hay_null);
+        as.VMSIF(t3v, t2v);
+        as.VMSNE(t1v, needle, haystack);
+        as.VMAND(t1v, t1v, t3v);
+        rec.setVectorState(mask_sew, 1, grouping);
+        as.VMV_XS(g0, t1v);
+        as.BSETI(g0, g0, lanes);
+        as.CTZ(ecx, g0);
+        if (need_cf) {
+            as.SLTIU(rec.flag(X86_REF_CF), ecx, lanes);
+        }
+        if (need_of) {
+            as.SEQZ(rec.flag(X86_REF_OF), ecx);
+        }
+    } else {
+        as.VMSBF(valid_b, hay_null);
+        biscuit::Vec intres1 = r;
+        if (mode == EqualAny) {
+            emit_equal_any_mask();
+            as.VMAND(r, r, valid_b);
+        } else if (mode == Ranges) {
+            emit_ranges_mask();
+            as.VMAND(r, r, valid_b);
+        } else if (mode == EqualEach) {
+            as.VMSEQ(t2v, needle, 0);
+            emit_sf_from(t2v);
+            as.VMSBF(t3v, t2v);
+            as.VMSEQ(r, needle, haystack);
+            as.VMAND(t2v, t3v, valid_b);
+            as.VMAND(r, r, t2v);
+            as.VMOR(t2v, t3v, valid_b);
+            if (polarity == 1) {
+                as.VMANDNOT(t1v, t2v, r);
+            } else {
+                as.VMORNOT(t1v, r, t2v);
+                if (polarity == 3) {
+                    as.VMXOR(t1v, t1v, valid_b);
+                }
+            }
+            emit_zf();
+            clear_af_pf();
+            finish_from_mask(t1v);
+            rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, ecx, 8);
+            return;
+        } else {
+            biscuit::Label empty, loop, done;
+            as.VMSEQ(t1v, needle, 0);
+            emit_sf_from(t1v);
+            as.VFIRST(g2, t1v);
+            as.LI(g3, lanes);
+            as.MINU(g2, g2, g3);
+            as.BEQZ(g2, &empty);
+            as.VRGATHER(t2v, needle, 0);
+            as.VMSEQ(r, haystack, t2v);
+            as.VMAND(r, r, valid_b);
+            as.VFIRST(g4, r);
+            if (polarity != 1 && polarity != 3) {
+                use_nomatch = true;
+                as.BLTZ(g4, &nomatch);
+            } else {
+                as.BLTZ(g4, &done);
+            }
+            as.ADDI(g2, g2, -1);
+            as.BEQZ(g2, &done);
+            as.VMSET(v0);
+            as.Bind(&loop);
+            as.SUB(g5, g3, g2);
+            as.VSETVLI(x0, g5, sew, grouping);
+            as.VSLIDEDOWN(t1v, haystack, g2);
+            as.VRGATHER(t2v, needle, g2);
+            as.VMSEQ(v0, t1v, t2v, VecMask::Yes);
+            as.ADDI(g2, g2, -1);
+            as.BNEZ(g2, &loop);
+            rec.resetVectorState();
+            rec.setVectorState(sew, lanes, grouping);
+            as.VMAND(r, r, v0);
+            rec.v0Modified();
+            as.J(&done);
+            as.Bind(&empty);
+            as.VMSET(r);
+            as.Bind(&done);
+        }
+
+        biscuit::Vec intres2 = apply_polarity(intres1);
+        emit_zf();
+        finish_from_mask(intres2);
+        if (use_nomatch) {
+            as.J(&end);
+            as.Bind(&nomatch);
+            emit_zf();
+            as.LI(ecx, lanes);
+            if (need_cf) {
+                rec.clearFlag(X86_REF_CF);
+            }
+            if (need_of) {
+                rec.clearFlag(X86_REF_OF);
+            }
+            as.Bind(&end);
+            rec.resetVectorState();
+        }
+    }
+
+    clear_af_pf();
+    rec.setGPR(X86_REF_RCX, X86_SIZE_DWORD, ecx, 8);
+}
+
+static void PCMPXSTRX(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, pcmpxstrx type) {
+    u8 control = operands[2].imm.value.u;
+    if (type == pcmpxstrx::ImplicitIndex) {
+        return PCMPISTRI_RVV(rec, rip, as, operands, control);
     } else {
         rec.writebackState();
         if (operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER) {
@@ -13233,6 +13608,8 @@ FAST_HANDLE(CMPXCHG16B) {
 }
 
 FAST_HANDLE(CMPXCHG8B) {
+    u8 old_rax_width = rec.knownZextWidth(X86_REF_RAX);
+    u8 old_rdx_width = rec.knownZextWidth(X86_REF_RDX);
     // TODO: also implement using Zacas if available
     biscuit::Label unaligned;
     biscuit::GPR address = rec.lea(&operands[0]);
@@ -13271,8 +13648,8 @@ FAST_HANDLE(CMPXCHG8B) {
     as.Bind(&not_equal);
     rec.clearFlag(X86_REF_ZF);
     as.SRLI(edx, dst, 32);
-    rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, dst); // will be zexted
-    rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, edx); // don't zext
+    rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, dst);     // will be zexted
+    rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, edx, 32); // don't zext
 
     as.J(&end);
 
@@ -13302,9 +13679,11 @@ FAST_HANDLE(CMPXCHG8B) {
     rec.clearFlag(X86_REF_ZF);
     as.SRLI(edx, dst, 32);
     rec.setGPR(X86_REF_RAX, X86_SIZE_DWORD, dst); // will be zexted
-    rec.setGPR(X86_REF_RDX, X86_SIZE_QWORD, edx);
+    rec.setGPR(X86_REF_RDX, X86_SIZE_DWORD, edx, 32);
 
     as.Bind(&end);
+    rec.markGPRJoin(X86_REF_RAX, old_rax_width);
+    rec.markGPRJoin(X86_REF_RDX, old_rdx_width);
     rec.setLockHandled();
 }
 
@@ -13828,7 +14207,7 @@ FAST_HANDLE(FNSTSW) {
     as.LHU(temp, offsetof(ThreadState, ctx.fpu_sw), Allocations::threadStatePointer());
     as.SLLI(top, top, 11);
     as.OR(temp, temp, top);
-    rec.setGPR(&operands[0], temp);
+    rec.setGPR(&operands[0], temp, 16);
 }
 
 FAST_HANDLE(FLDENV) {
@@ -14753,7 +15132,7 @@ FAST_HANDLE(INVLPG) {
         ASSERT(name_size > 0);
         VERBOSE("Generating trampoline for %s", name);
         rec.writebackState();
-        void* trampoline = Thunks::generateTrampoline(rec.isRelocatable(), as, name);
+        void* trampoline = Thunks::generateTrampoline(true, as, name);
         ASSERT_MSG(trampoline != nullptr, "Failed to install trampoline for \"%s\" (%lx)", name, (u64)name);
         rec.restoreState();
         rip += name_size + 1; // also skip null byte
@@ -14771,7 +15150,7 @@ FAST_HANDLE(INVLPG) {
         size_t name_size = strlen(name);
         VERBOSE("Generating trampoline for %lx (%s %s)", address, name, signature);
         rec.writebackState();
-        void* trampoline = Thunks::generateTrampoline(rec.isRelocatable(), as, name, signature, address);
+        void* trampoline = Thunks::generateTrampoline(true, as, name, signature, address);
         ASSERT_MSG(trampoline != nullptr, "Failed to install trampoline for %lx", address);
         rec.restoreState();
         rip += 8 + signature_size + 1 + name_size + 1; // also skip null bytes
@@ -14809,7 +15188,7 @@ FAST_HANDLE(INVLPG) {
 }
 
 FAST_HANDLE(ANDN) {
-    biscuit::GPR result = operands[0].size == 64 ? rec.getGPR(&operands[0]) : rec.scratch();
+    biscuit::GPR result = rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR src1 = rec.getGPR(&operands[1], X86_SIZE_QWORD);
     biscuit::GPR src2;
     if (operands[2].type == ZYDIS_OPERAND_TYPE_MEMORY) {
@@ -15062,7 +15441,7 @@ FAST_HANDLE(VZEROALL) {
 
 FAST_HANDLE(VMASKMOVDQU) {
     x86_size_e address_width = rec.zydisToSize(instruction.address_width);
-    biscuit::GPR address = rec.zextIfDirty32(rec.getGPR(X86_REF_RDI, address_width), address_width);
+    biscuit::GPR address = rec.getGPR(X86_REF_RDI, address_width);
     biscuit::Vec data = rec.getVec(&operands[0]);
     biscuit::Vec mask = rec.getVec(&operands[1]);
     biscuit::GPR imm = rec.scratch();
@@ -15784,6 +16163,10 @@ FAST_HANDLE(VCVTPS2PH) {
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 imm = rec.getImmediate(&operands[2]);
     rec.setVectorState(SEW::E16, 8, LMUL::MF2);
+    if (operands[1].size == 128) {
+        as.VMV(result, 0);
+        rec.setVectorState(SEW::E16, 4, LMUL::MF2);
+    }
     if (!(imm & 0b100)) {
         RMode rmode = rounding_mode(x86RoundingMode(imm & 0b11));
         as.LI(new_rounding, (int)rmode);
@@ -16841,67 +17224,35 @@ static void VMINS(Recompiler& rec, Assembler& as, ZydisDecodedInstruction instru
 }
 
 FAST_HANDLE(VMAXPS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E32, 8);
-    } else {
-        VMAXP(rec, as, instruction, operands, SEW::E32, 8);
-    }
+    VMAXP(rec, as, instruction, operands, SEW::E32, 8);
 }
 
 FAST_HANDLE(VMINPS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E32, 8);
-    } else {
-        VMINP(rec, as, instruction, operands, SEW::E32, 8);
-    }
+    VMINP(rec, as, instruction, operands, SEW::E32, 8);
 }
 
 FAST_HANDLE(VMAXPD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E64, 4);
-    } else {
-        VMAXP(rec, as, instruction, operands, SEW::E64, 4);
-    }
+    VMAXP(rec, as, instruction, operands, SEW::E64, 4);
 }
 
 FAST_HANDLE(VMINPD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E64, 4);
-    } else {
-        VMINP(rec, as, instruction, operands, SEW::E64, 4);
-    }
+    VMINP(rec, as, instruction, operands, SEW::E64, 4);
 }
 
 FAST_HANDLE(VMAXSS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E32, 1);
-    } else {
-        VMAXS(rec, as, instruction, operands, SEW::E32);
-    }
+    VMAXS(rec, as, instruction, operands, SEW::E32);
 }
 
 FAST_HANDLE(VMINSS) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E32, 1);
-    } else {
-        VMINS(rec, as, instruction, operands, SEW::E32);
-    }
+    VMINS(rec, as, instruction, operands, SEW::E32);
 }
 
 FAST_HANDLE(VMAXSD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMAX, SEW::E64, 1);
-    } else {
-        VMAXS(rec, as, instruction, operands, SEW::E64);
-    }
+    VMAXS(rec, as, instruction, operands, SEW::E64);
 }
 
 FAST_HANDLE(VMINSD) {
-    if (g_config.unsafe_math) {
-        AVX_Operation(rec, as, instruction, operands, (FuncPtr3)&Assembler::VFMIN, SEW::E64, 1);
-    } else {
-        VMINS(rec, as, instruction, operands, SEW::E64);
-    }
+    VMINS(rec, as, instruction, operands, SEW::E64);
 }
 
 FAST_HANDLE(VLDMXCSR) {
@@ -16996,56 +17347,13 @@ FAST_HANDLE(VINSERTI128) {
 }
 
 FAST_HANDLE(VDPPS) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec result = rec.scratchVec();
+    bool is_xmms = operands[0].size == 128;
+    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
     u8 immediate = rec.getImmediate(&operands[3]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b1111;
-
-    rec.setVectorState(SEW::E32, 4);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, src1, src2, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(result, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(result, result, result, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
-    if (operands[0].size == 256) {
-        rec.setVectorState(SEW::E32, 8);
-        rec.vsplat(v0, mmask << 4);
-        as.VMV(mul, 0);
-        as.VMV(sum, 0);
-        as.VFMUL(mul, src1, src2, VecMask::Yes);
-        as.VFREDUSUM(sum, mul, sum);
-        as.VMV_XS(splat, sum);
-        as.VMV(result2, splat);
-
-        if (zmask != 0) {
-            as.VMV(v0, zmask);
-            as.VXOR(result2, result2, result2, VecMask::Yes);
-        } else {
-            // Using all elements
-        }
-
-        as.VSLIDEUP(result, result2, 4);
-    }
-
-    rec.v0Modified();
-    rec.setVec(&operands[0], result);
+    DPPS_impl(rec, as, dst, src1, src2, immediate, is_xmms ? 4 : 8);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VEXTRACTF128) {
@@ -17239,10 +17547,8 @@ static void VGATHER(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& ins
     biscuit::Vec shifted_index = rec.scratchVecM2();
     biscuit::Vec sexted_index = rec.scratchVecM2();
     biscuit::Vec result = rec.scratchVecM2();
-    biscuit::GPR base = operands[1].mem.base != ZYDIS_REGISTER_NONE
-                            ? rec.zextIfDirty32(rec.getGPR(rec.zydisToRef(operands[1].mem.base), rec.zydisToSize(operands[1].mem.base)),
-                                                rec.zydisToSize(operands[1].mem.base))
-                            : x0;
+    biscuit::GPR base =
+        operands[1].mem.base != ZYDIS_REGISTER_NONE ? rec.getGPR(rec.zydisToRef(operands[1].mem.base), rec.zydisToSize(operands[1].mem.base)) : x0;
     biscuit::Vec index = rec.getVec(operands[1].mem.index);
     biscuit::Vec mask = rec.getVec(&operands[2]);
     u64 disp = operands[1].mem.disp.value;
@@ -17373,35 +17679,12 @@ FAST_HANDLE(VPCLMULQDQ) {
 }
 
 FAST_HANDLE(VDPPD) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
-    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec dst = rec.scratchVec();
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
     u8 immediate = rec.getImmediate(&operands[3]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b11;
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, src1, src2, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(result, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(result, result, result, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
-    rec.v0Modified();
-    rec.setVec(&operands[0], result);
+    DPPD_impl(rec, as, dst, src1, src2, immediate);
+    rec.setVec(&operands[0], dst);
 }
 
 static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, int elements) {
@@ -17414,7 +17697,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
     rec.setVectorState(sew, elements);
     switch (imm & 0b11111) {
     case EQ_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case EQ_OQ: {
@@ -17422,7 +17705,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case LT_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case LT_OQ: {
@@ -17430,7 +17713,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case LE_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case LE_OQ: {
@@ -17438,7 +17721,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case UNORD_S: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case UNORD_Q: {
@@ -17449,7 +17732,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NEQ_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NEQ_UQ: {
@@ -17461,7 +17744,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NLT_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NLT_UQ: {
@@ -17473,7 +17756,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NLE_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NLE_UQ: {
@@ -17485,7 +17768,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case ORD_S: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case ORD_Q: {
@@ -17496,7 +17779,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case EQ_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case EQ_UQ: {
@@ -17508,7 +17791,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NGE_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NGE_UQ: {
@@ -17520,7 +17803,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NGT_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NGT_UQ: {
@@ -17532,7 +17815,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case FALSE_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case FALSE_OQ: {
@@ -17540,7 +17823,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case NEQ_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case NEQ_OQ: {
@@ -17552,7 +17835,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case GE_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case GE_OQ: {
@@ -17560,7 +17843,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case GT_OS: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case GT_OQ: {
@@ -17568,7 +17851,7 @@ static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         break;
     }
     case TRUE_US: {
-        WARN("Signaling comparison at rip=%lx", rec.getCurrentMetadata().host_address);
+        WARN("Signaling comparison at rip=%lx", rec.getCurrentRip());
         [[fallthrough]];
     }
     case TRUE_UQ: {
@@ -17683,7 +17966,7 @@ FAST_HANDLE(VPMOVMSKB) {
     as.VMV_XS(result, temp);
 
     rec.zext(dst, result, is_xmms ? X86_SIZE_WORD : X86_SIZE_DWORD);
-    rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+    rec.setGPR(&operands[0], dst, is_xmms ? 16 : 32);
 }
 
 FAST_HANDLE(VPUNPCKLBW) {
@@ -18067,7 +18350,7 @@ FAST_HANDLE(VMOVMSKPS) {
     as.VMV_XS(mask, mask_vec);
     as.ANDI(dst, mask, is_xmms ? 0b1111 : 0b1111'1111);
 
-    rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+    rec.setGPR(&operands[0], dst, 8);
 }
 
 FAST_HANDLE(VMOVMSKPD) {
@@ -18082,7 +18365,7 @@ FAST_HANDLE(VMOVMSKPD) {
     as.VMV_XS(mask, mask_vec);
     as.ANDI(dst, mask, is_xmms ? 0b11 : 0b1111);
 
-    rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+    rec.setGPR(&operands[0], dst, 8);
 }
 
 FAST_HANDLE(VMOVHLPS) {
@@ -18234,44 +18517,34 @@ FAST_HANDLE(VPBLENDW) {
 FAST_HANDLE(VPBROADCASTB) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
     rec.setVectorState(SEW::E8, is_xmms ? 16 : 32);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
+    if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        biscuit::GPR mem = rec.getGPR(&operands[1]);
+        as.VMV(dst, mem);
+    } else {
+        biscuit::Vec src = rec.getVec(&operands[1]);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VPBROADCASTW) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
     rec.setVectorState(SEW::E16, 16);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
-    rec.setVec(&operands[0], dst);
-}
-
-FAST_HANDLE(VPBROADCASTD) {
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
-    rec.setVectorState(SEW::E32, 8);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
-    rec.setVec(&operands[0], dst);
-}
-
-FAST_HANDLE(VPBROADCASTQ) {
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
+    if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        biscuit::GPR mem = rec.getGPR(&operands[1]);
+        as.VMV(dst, mem);
+    } else {
+        biscuit::Vec src = rec.getVec(&operands[1]);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
+    }
     rec.setVec(&operands[0], dst);
 }
 
@@ -18289,7 +18562,7 @@ static void VPEXTR(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands
         rec.setGPR(&operands[0], dst);
     } else {
         rec.zext(dst, dst, rec.zydisToSize(sew_to_bits(sew)));
-        rec.setGPR(operands[0].reg.value, X86_SIZE_QWORD, dst);
+        rec.setGPR(&operands[0], dst, sew_to_bits(sew));
     }
 }
 
@@ -18407,7 +18680,14 @@ FAST_HANDLE(VUNPCKLPS) {
         as.VWSLL(wide1, src2, shift);
         as.VWADDUW(wide1, wide1, src1);
         if (!is_xmms) {
-            as.VSLIDEUP(wide1, biscuit::Vec(wide1.Index() + 1), 4);
+            if (Extensions::VLEN == 256) {
+                as.VSLIDEUP(wide1, biscuit::Vec(wide1.Index() + 1), 4);
+            } else {
+                rec.setVectorState(SEW::E64, 2);
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                rec.setVectorState(SEW::E64, 4);
+                as.VSLIDEUP(wide1, wide2, 2);
+            }
         }
         rec.setVec(&operands[0], wide1);
     } else {
@@ -18447,12 +18727,23 @@ FAST_HANDLE(VUNPCKHPS) {
         as.VWSLL(wide1, src2, shift);
         as.VWADDUW(wide1, wide1, src1);
         if (is_xmms) {
-            biscuit::Vec dst = rec.getVec(&operands[0]);
-            rec.setVectorState(SEW::E32, 8);
-            as.VSLIDEDOWN(dst, wide1, 4);
-            wide1 = dst;
+            if (Extensions::VLEN == 256) {
+                biscuit::Vec dst = rec.getVec(&operands[0]);
+                rec.setVectorState(SEW::E32, 8);
+                as.VSLIDEDOWN(dst, wide1, 4);
+                wide1 = dst;
+            } else {
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                wide1 = wide2;
+            }
         } else {
             biscuit::Vec upper = biscuit::Vec(wide1.Index() + 1);
+            if (Extensions::VLEN > 256) {
+                rec.setVectorState(SEW::E64, 4);
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                upper = wide2;
+                rec.setVectorState(SEW::E32, 8);
+            }
             biscuit::Vec dst = rec.getVec(&operands[0]);
             as.VSLIDEDOWN(wide1, wide1, 4);
             rec.setVectorState(SEW::E64, 4);
@@ -18745,9 +19036,10 @@ FAST_HANDLE(VBROADCASTSS) {
         as.VMV(dst, mem);
     } else {
         biscuit::Vec src = rec.getVec(&operands[1]);
-        biscuit::GPR temp = rec.scratch();
-        as.VMV_XS(temp, src);
-        as.VMV(dst, temp);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
     }
     rec.setVec(&operands[0], dst);
 }
@@ -18761,9 +19053,10 @@ FAST_HANDLE(VBROADCASTSD) {
         as.VMV(dst, mem);
     } else {
         biscuit::Vec src = rec.getVec(&operands[1]);
-        biscuit::GPR temp = rec.scratch();
-        as.VMV_XS(temp, src);
-        as.VMV(dst, temp);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
     }
     rec.setVec(&operands[0], dst);
 }
@@ -18783,6 +19076,14 @@ FAST_HANDLE(VBROADCASTI128) {
 
 FAST_HANDLE(VPHMINPOSUW) {
     fast_PHMINPOSUW(rec, as, state);
+}
+
+FAST_HANDLE(VPBROADCASTD) {
+    fast_VBROADCASTSS(rec, as, state);
+}
+
+FAST_HANDLE(VPBROADCASTQ) {
+    fast_VBROADCASTSD(rec, as, state);
 }
 
 static void VPSHIFT_imm(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, int elements,
