@@ -8081,66 +8081,210 @@ FAST_HANDLE(BLENDVPD) {
     rec.v0Modified();
 }
 
-FAST_HANDLE(DPPS) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
+static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted, biscuit::GPR quiet_bit,
+                              biscuit::GPR default_nan) {
+    // NaN fixup per operation, because RISC-V changes these to the canonical NaN
+    // If result is NaN, change it to 0xFFC00000
+    as.VMFNE(v0, result, result);
+    as.VMERGE(result, result, default_nan);
+    // If second or first operand is NaN, turn the NaN quiet and pass it through to the result
+    as.VMFNE(v0, second, second);
+    as.VOR(quieted, second, quiet_bit);
+    as.VMERGE(result, result, quieted);
+    as.VMFNE(v0, first, first);
+    as.VOR(quieted, first, quiet_bit);
+    as.VMERGE(result, result, quieted);
+}
+
+static void DPPS_impl(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec a, biscuit::Vec b, u8 imm, int elements) {
+    u8 mul_bits = imm >> 4;
+    u8 result_bits = imm & 0xF;
+
+    if (mul_bits == 0 || result_bits == 0) {
+        rec.setVectorState(SEW::E32, elements);
+        as.VMV(dst, 0);
+        return;
+    }
+
+    biscuit::GPR constants = rec.scratch();
+    biscuit::GPR address = rec.scratch();
     biscuit::Vec sum = rec.scratchVec();
+    biscuit::Vec swapped = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
+
+    as.LD(constants, offsetof(felix86_frame, vector_constants), sp);
+
+    auto load_dpps_mask = [&](biscuit::Vec out, u8 bits) {
+        as.ADDI(address, constants, offsetof(VectorConstants, dpps_masks) + bits * sizeof(VectorConstants::dpps_masks[0]));
+        as.VLE32(out, address);
+    };
+
+    auto swap_pairs = [&](biscuit::Vec out, biscuit::Vec in) {
+        rec.setVectorState(SEW::E64, elements / 2);
+        if (Extensions::Zvbb) {
+            as.VROR(out, in, 32);
+        } else {
+            as.LI(address, 32);
+            as.VSRL(temp, in, address);
+            as.VSLL(out, in, address);
+            as.VOR(out, out, temp);
+        }
+        rec.setVectorState(SEW::E32, elements);
+    };
+
+    auto swap_halves = [&](biscuit::Vec out, biscuit::Vec in) {
+        rec.setVectorState(SEW::E64, elements / 2);
+        as.ADDI(address, constants, offsetof(VectorConstants, dpps_swap_halves));
+        as.VLE64(temp, address);
+        as.VRGATHER(out, in, temp);
+        rec.setVectorState(SEW::E32, elements);
+    };
+
+    rec.setVectorState(SEW::E32, elements);
+    as.VFMUL(sum, a, b);
+    if (mul_bits != 0xF) {
+        load_dpps_mask(temp, mul_bits);
+        as.VAND(sum, sum, temp);
+    }
+    swap_pairs(swapped, sum);
+    as.VFADD(sum, swapped, sum);
+    swap_halves(swapped, sum);
+    as.VFADD(sum, sum, swapped);
+
+    if (!g_config.unsafe_math) {
+        biscuit::GPR first_nan = rec.scratch();
+        biscuit::GPR quiet_bit = rec.scratch();
+        biscuit::GPR default_nan = rec.scratch();
+        biscuit::Vec quieted = rec.scratchVec();
+
+        auto fix_nans = [&](biscuit::Vec result, biscuit::Vec first, biscuit::Vec second) {
+            dotProductFixNaNs(as, result, first, second, quieted, quiet_bit, default_nan);
+        };
+
+        // If any of the results are NaN, rerun the calculation with NaN checks on each operation
+        Label done;
+        as.VMFNE(temp, sum, sum);
+        as.VFIRST(first_nan, temp);
+        as.BLTZ(first_nan, &done);
+
+        as.LI(quiet_bit, 0x00400000);
+        as.LI(default_nan, 0xFFC00000);
+        as.VFMUL(sum, a, b);
+        fix_nans(sum, a, b);
+        if (mul_bits != 0xF) {
+            load_dpps_mask(temp, mul_bits);
+            as.VAND(sum, sum, temp);
+        }
+        swap_pairs(swapped, sum);
+        as.VFADD(temp, swapped, sum);
+        fix_nans(temp, swapped, sum);
+        as.VMV1R(sum, temp);
+        swap_halves(swapped, sum);
+        as.VFADD(temp, sum, swapped);
+        fix_nans(temp, sum, swapped);
+        as.VMV1R(sum, temp);
+
+        as.Bind(&done);
+        rec.v0Modified();
+    }
+
+    if (result_bits != 0xF) {
+        load_dpps_mask(temp, result_bits);
+        as.VAND(dst, sum, temp);
+    } else {
+        as.VMV(dst, sum);
+    }
+}
+
+FAST_HANDLE(DPPS) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 immediate = rec.getImmediate(&operands[2]);
+    DPPS_impl(rec, as, dst, dst, src, immediate, 4);
+    rec.setVec(&operands[0], dst);
+}
 
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b1111;
+static void DPPD_impl(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec a, biscuit::Vec b, u8 imm) {
+    u8 mul_bits = (imm >> 4) & 0b11;
+    u8 result_bits = imm & 0b11;
 
-    rec.setVectorState(SEW::E32, 4);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, dst, src, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(dst, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(dst, dst, dst, VecMask::Yes);
-    } else {
-        // Using all elements
+    if (mul_bits == 0 || result_bits == 0) {
+        rec.setVectorState(SEW::E64, 2);
+        as.VMV(dst, 0);
+        return;
     }
 
-    rec.setVec(&operands[0], dst);
-    rec.v0Modified();
+    biscuit::GPR constants = rec.scratch();
+    biscuit::GPR address = rec.scratch();
+    biscuit::Vec sum = rec.scratchVec();
+    biscuit::Vec swapped = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
+
+    if (mul_bits != 0b11 || result_bits != 0b11) {
+        as.LD(constants, offsetof(felix86_frame, vector_constants), sp);
+    }
+
+    auto load_dppd_mask = [&](biscuit::Vec out, u8 bits) {
+        as.ADDI(address, constants, offsetof(VectorConstants, dppd_masks) + bits * sizeof(VectorConstants::dppd_masks[0]));
+        as.VLE64(out, address);
+    };
+
+    auto swap = [&](biscuit::Vec out, biscuit::Vec in) {
+        as.VSLIDEDOWN(out, in, 1);
+        as.VSLIDEUP(out, in, 1);
+    };
+
+    rec.setVectorState(SEW::E64, 2);
+    as.VFMUL(sum, a, b);
+    if (mul_bits != 0b11) {
+        load_dppd_mask(temp, mul_bits);
+        as.VAND(sum, sum, temp);
+    }
+    swap(swapped, sum);
+    as.VFADD(sum, sum, swapped);
+
+    if (!g_config.unsafe_math) {
+        biscuit::GPR first_nan = rec.scratch();
+        biscuit::GPR quiet_bit = rec.scratch();
+        biscuit::GPR default_nan = rec.scratch();
+        biscuit::Vec quieted = rec.scratchVec();
+
+        Label done;
+        as.VMFNE(temp, sum, sum);
+        as.VFIRST(first_nan, temp);
+        as.BLTZ(first_nan, &done);
+
+        as.LI(quiet_bit, 0x0008000000000000);
+        as.LI(default_nan, 0xFFF8000000000000);
+        as.VFMUL(sum, a, b);
+        dotProductFixNaNs(as, sum, a, b, quieted, quiet_bit, default_nan);
+        if (mul_bits != 0b11) {
+            load_dppd_mask(temp, mul_bits);
+            as.VAND(sum, sum, temp);
+        }
+        swap(swapped, sum);
+        as.VFADD(temp, sum, swapped);
+        dotProductFixNaNs(as, temp, sum, swapped, quieted, quiet_bit, default_nan);
+        as.VMV1R(sum, temp);
+
+        as.Bind(&done);
+        rec.v0Modified();
+    }
+
+    if (result_bits != 0b11) {
+        load_dppd_mask(temp, result_bits);
+        as.VAND(dst, sum, temp);
+    } else {
+        as.VMV(dst, sum);
+    }
 }
 
 FAST_HANDLE(DPPD) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 immediate = rec.getImmediate(&operands[2]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b11;
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, dst, src, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(dst, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(dst, dst, dst, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
+    DPPD_impl(rec, as, dst, dst, src, immediate);
     rec.setVec(&operands[0], dst);
-    rec.v0Modified();
 }
 
 FAST_HANDLE(PSHUFLW) {
@@ -17294,56 +17438,13 @@ FAST_HANDLE(VINSERTI128) {
 }
 
 FAST_HANDLE(VDPPS) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec result = rec.scratchVec();
+    bool is_xmms = operands[0].size == 128;
+    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
     u8 immediate = rec.getImmediate(&operands[3]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b1111;
-
-    rec.setVectorState(SEW::E32, 4);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, src1, src2, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(result, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(result, result, result, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
-    if (operands[0].size == 256) {
-        rec.setVectorState(SEW::E32, 8);
-        rec.vsplat(v0, mmask << 4);
-        as.VMV(mul, 0);
-        as.VMV(sum, 0);
-        as.VFMUL(mul, src1, src2, VecMask::Yes);
-        as.VFREDUSUM(sum, mul, sum);
-        as.VMV_XS(splat, sum);
-        as.VMV(result2, splat);
-
-        if (zmask != 0) {
-            as.VMV(v0, zmask);
-            as.VXOR(result2, result2, result2, VecMask::Yes);
-        } else {
-            // Using all elements
-        }
-
-        as.VSLIDEUP(result, result2, 4);
-    }
-
-    rec.v0Modified();
-    rec.setVec(&operands[0], result);
+    DPPS_impl(rec, as, dst, src1, src2, immediate, is_xmms ? 4 : 8);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VEXTRACTF128) {
@@ -17669,35 +17770,12 @@ FAST_HANDLE(VPCLMULQDQ) {
 }
 
 FAST_HANDLE(VDPPD) {
-    biscuit::GPR splat = rec.scratch();
-    biscuit::Vec mul = rec.scratchVec();
-    biscuit::Vec sum = rec.scratchVec();
-    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec dst = rec.scratchVec();
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
     u8 immediate = rec.getImmediate(&operands[3]);
-
-    u8 mmask = immediate >> 4;
-    u8 zmask = ~immediate & 0b11;
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VMV(v0, mmask);
-    as.VMV(mul, 0);
-    as.VMV(sum, 0);
-    as.VFMUL(mul, src1, src2, VecMask::Yes);
-    as.VFREDUSUM(sum, mul, sum);
-    as.VMV_XS(splat, sum);
-    as.VMV(result, splat);
-
-    if (zmask != 0) {
-        as.VMV(v0, zmask);
-        as.VXOR(result, result, result, VecMask::Yes);
-    } else {
-        // Using all elements
-    }
-
-    rec.v0Modified();
-    rec.setVec(&operands[0], result);
+    DPPD_impl(rec, as, dst, src1, src2, immediate);
+    rec.setVec(&operands[0], dst);
 }
 
 static void VCMP(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, int elements) {

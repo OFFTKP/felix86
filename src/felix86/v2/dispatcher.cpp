@@ -72,6 +72,8 @@ static void emitInterruptibleSyscallThunk(biscuit::Assembler& as, CodeCachePoint
     as.RET();
 }
 
+alignas(64) const VectorConstants g_vector_constants = makeVectorConstants();
+
 static void emitDispatcherCore(biscuit::Assembler& as, CodeCachePointers& pointers, bool relocatable) {
     ScratchAllocator scratches;
     pointers.enter_dispatcher = (decltype(pointers.enter_dispatcher))as.GetCursorPointer();
@@ -113,6 +115,9 @@ static void emitDispatcherCore(biscuit::Assembler& as, CodeCachePointers& pointe
 
     as.LILabel(t1, &compile_next_skip_address_cache_label);
     as.SD(t1, offsetof(felix86_frame, compile_next_skip_address_cache_ptr), sp);
+
+    as.LI(t1, (u64)&g_vector_constants);
+    as.SD(t1, offsetof(felix86_frame, vector_constants), sp);
 
     as.MV(Allocations::threadStatePointer(), a0);
 
