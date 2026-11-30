@@ -3422,8 +3422,8 @@ FAST_HANDLE(SHR_imm) {
                   rec.isKnownZext(rec.zydisToRef(operands[0].reg.value), size);
     bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF);
     bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF) && shift == 1;
-    bool use_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && shift != 0 &&
-                   !needs_cf && !needs_of;
+    bool use_reg =
+        operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && (size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && shift != 0 && !needs_cf && !needs_of;
     biscuit::GPR dst = z16_op || use_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
     if ((z16_op || use_reg) && !needs_cf && !needs_of) {
         result = dst;
@@ -3920,12 +3920,11 @@ FAST_HANDLE(LEA) {
     operands[1].mem.segment = ZYDIS_REGISTER_NONE;
     operands[1].attributes &= ~ZYDIS_ATTRIB_HAS_SEGMENT;
     bool base_is_ip = operands[1].mem.base == ZYDIS_REGISTER_RIP || operands[1].mem.base == ZYDIS_REGISTER_EIP;
-    bool dst_is_base = operands[1].mem.base != ZYDIS_REGISTER_NONE && !base_is_ip &&
-                       rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.base);
+    bool dst_is_base =
+        operands[1].mem.base != ZYDIS_REGISTER_NONE && !base_is_ip && rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.base);
     bool dst_is_index =
         operands[1].mem.index != ZYDIS_REGISTER_NONE && rec.zydisToRef(operands[0].reg.value) == rec.zydisToRef(operands[1].mem.index);
-    bool can_use_dst_directly =
-        operands[0].size != 16 && (!(dst_is_base || dst_is_index) || IsValidSigned12BitImm(operands[1].mem.disp.value));
+    bool can_use_dst_directly = operands[0].size != 16 && (!(dst_is_base || dst_is_index) || IsValidSigned12BitImm(operands[1].mem.disp.value));
     biscuit::GPR forced_dst = !can_use_dst_directly ? x0 : rec.getGPR(&operands[0], X86_SIZE_QWORD);
     biscuit::GPR address = rec.lea(&operands[1], true, forced_dst);
     rec.setGPR(&operands[0], address);
@@ -18531,44 +18530,34 @@ FAST_HANDLE(VPBLENDW) {
 FAST_HANDLE(VPBROADCASTB) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
     rec.setVectorState(SEW::E8, is_xmms ? 16 : 32);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
+    if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        biscuit::GPR mem = rec.getGPR(&operands[1]);
+        as.VMV(dst, mem);
+    } else {
+        biscuit::Vec src = rec.getVec(&operands[1]);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VPBROADCASTW) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
     rec.setVectorState(SEW::E16, 16);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
-    rec.setVec(&operands[0], dst);
-}
-
-FAST_HANDLE(VPBROADCASTD) {
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
-    rec.setVectorState(SEW::E32, 8);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
-    rec.setVec(&operands[0], dst);
-}
-
-FAST_HANDLE(VPBROADCASTQ) {
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR temp = rec.scratch();
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_XS(temp, src); // TODO: if memory, load directly into gpr
-    as.VMV(dst, temp);
+    if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+        biscuit::GPR mem = rec.getGPR(&operands[1]);
+        as.VMV(dst, mem);
+    } else {
+        biscuit::Vec src = rec.getVec(&operands[1]);
+        if (dst == src) {
+            dst = rec.scratchVec();
+        }
+        as.VRGATHER(dst, src, 0);
+    }
     rec.setVec(&operands[0], dst);
 }
 
@@ -19082,6 +19071,14 @@ FAST_HANDLE(VBROADCASTI128) {
 
 FAST_HANDLE(VPHMINPOSUW) {
     fast_PHMINPOSUW(rec, as, state);
+}
+
+FAST_HANDLE(VPBROADCASTD) {
+    fast_VBROADCASTSS(rec, as, state);
+}
+
+FAST_HANDLE(VPBROADCASTQ) {
+    fast_VBROADCASTSD(rec, as, state);
 }
 
 static void VPSHIFT_imm(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, int elements,
