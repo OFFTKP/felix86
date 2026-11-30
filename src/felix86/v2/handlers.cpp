@@ -1,6 +1,5 @@
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <Zydis/Zydis.h>
 #include "Zydis/DecoderTypes.h"
 #include "Zydis/SharedTypes.h"
@@ -10507,6 +10506,7 @@ FAST_HANDLE(CVTPS2PD) {
 FAST_HANDLE(CVTTPS2DQ) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4);
     as.VFCVT_RTZ_X_F(dst, src);
@@ -10519,6 +10519,7 @@ FAST_HANDLE(CVTTPS2DQ) {
 FAST_HANDLE(CVTPS2DQ) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4);
     as.VFCVT_X_F(dst, src);
@@ -10531,6 +10532,7 @@ FAST_HANDLE(CVTPS2DQ) {
 FAST_HANDLE(CVTTPD2DQ) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_RTZ_X_F(dst, src);
@@ -10546,6 +10548,7 @@ FAST_HANDLE(CVTTPD2DQ) {
 FAST_HANDLE(CVTPD2DQ) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_X_F(dst, src);
@@ -10569,9 +10572,9 @@ FAST_HANDLE(CVTPI2PD) {
 }
 
 FAST_HANDLE(CVTPD2PI) {
-
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2, LMUL::MF2);
     as.VFNCVT_X_F(dst, src);
@@ -10584,6 +10587,7 @@ FAST_HANDLE(CVTPD2PI) {
 FAST_HANDLE(CVTTPD2PI) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2, LMUL::MF2);
     as.VFNCVT_RTZ_X_F(dst, src);
@@ -10606,6 +10610,7 @@ FAST_HANDLE(CVTPI2PS) {
 FAST_HANDLE(CVTPS2PI) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2);
     as.VFCVT_X_F(dst, src);
@@ -10618,6 +10623,7 @@ FAST_HANDLE(CVTPS2PI) {
 FAST_HANDLE(CVTTPS2PI) {
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2);
     as.VFCVT_RTZ_X_F(dst, src);
@@ -10817,22 +10823,13 @@ FAST_HANDLE(CVTSD2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
-    biscuit::GPR max = rec.scratch();
-    biscuit::FPR max_f = rec.scratchFPR();
-    biscuit::GPR indefinite = rec.scratch();
     biscuit::FPR src_f = rec.scratchFPR();
 
     rec.setVectorState(SEW::E64, 1);
     if (gpr_size == X86_SIZE_DWORD) {
-        as.LI(indefinite, 0x8000'0000);
-        as.ADDI(max, indefinite, -1);
-        as.FCVT_D_W(max_f, max);
         as.VFMV_FS(src_f, src);
         as.FCVT_W_D(dst, src_f);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        as.LI(indefinite, 0x8000'0000'0000'0000);
-        as.ADDI(max, indefinite, -1);
-        as.FCVT_D_L(max_f, max);
         as.VFMV_FS(src_f, src);
         as.FCVT_L_D(dst, src_f);
     } else {
@@ -16976,6 +16973,7 @@ FAST_HANDLE(VCVTDQ2PD) {
 FAST_HANDLE(VCVTPD2DQ) {
     biscuit::Vec result = rec.scratchVecM2();
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_X_F(result, src);
@@ -17036,6 +17034,7 @@ FAST_HANDLE(VCVTPS2DQ) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
     int element_count = 8 / (is_xmms ? 2 : 1);
 
     rec.setVectorState(SEW::E32, element_count);
@@ -17052,6 +17051,7 @@ FAST_HANDLE(VCVTTPS2DQ) {
         int element_count = is_xmms ? 4 : 8;
         biscuit::Vec dst = rec.scratchVec();
         biscuit::Vec src = rec.getVec(&operands[1]);
+        dst = dst == src ? rec.scratchVec() : dst;
         rec.setVectorState(SEW::E32, element_count);
         as.VFCVT_RTZ_X_F(dst, src);
         VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, element_count, RMode::RTZ);
