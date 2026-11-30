@@ -16240,6 +16240,10 @@ FAST_HANDLE(VCVTPS2PH) {
     biscuit::Vec src = rec.getVec(&operands[1]);
     u8 imm = rec.getImmediate(&operands[2]);
     rec.setVectorState(SEW::E16, 8, LMUL::MF2);
+    if (operands[1].size == 128) {
+        as.VMV(result, 0);
+        rec.setVectorState(SEW::E16, 4, LMUL::MF2);
+    }
     if (!(imm & 0b100)) {
         RMode rmode = rounding_mode(x86RoundingMode(imm & 0b11));
         as.LI(new_rounding, (int)rmode);
@@ -18771,7 +18775,14 @@ FAST_HANDLE(VUNPCKLPS) {
         as.VWSLL(wide1, src2, shift);
         as.VWADDUW(wide1, wide1, src1);
         if (!is_xmms) {
-            as.VSLIDEUP(wide1, biscuit::Vec(wide1.Index() + 1), 4);
+            if (Extensions::VLEN == 256) {
+                as.VSLIDEUP(wide1, biscuit::Vec(wide1.Index() + 1), 4);
+            } else {
+                rec.setVectorState(SEW::E64, 2);
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                rec.setVectorState(SEW::E64, 4);
+                as.VSLIDEUP(wide1, wide2, 2);
+            }
         }
         rec.setVec(&operands[0], wide1);
     } else {
@@ -18811,12 +18822,23 @@ FAST_HANDLE(VUNPCKHPS) {
         as.VWSLL(wide1, src2, shift);
         as.VWADDUW(wide1, wide1, src1);
         if (is_xmms) {
-            biscuit::Vec dst = rec.getVec(&operands[0]);
-            rec.setVectorState(SEW::E32, 8);
-            as.VSLIDEDOWN(dst, wide1, 4);
-            wide1 = dst;
+            if (Extensions::VLEN == 256) {
+                biscuit::Vec dst = rec.getVec(&operands[0]);
+                rec.setVectorState(SEW::E32, 8);
+                as.VSLIDEDOWN(dst, wide1, 4);
+                wide1 = dst;
+            } else {
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                wide1 = wide2;
+            }
         } else {
             biscuit::Vec upper = biscuit::Vec(wide1.Index() + 1);
+            if (Extensions::VLEN > 256) {
+                rec.setVectorState(SEW::E64, 4);
+                as.VSLIDEDOWN(wide2, wide1, 4);
+                upper = wide2;
+                rec.setVectorState(SEW::E32, 8);
+            }
             biscuit::Vec dst = rec.getVec(&operands[0]);
             as.VSLIDEDOWN(wide1, wide1, 4);
             rec.setVectorState(SEW::E64, 4);
