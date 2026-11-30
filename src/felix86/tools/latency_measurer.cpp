@@ -31,6 +31,7 @@ constexpr int warmup_runs = 3;
 constexpr std::array callee_saved = {s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11};
 
 struct alignas(16) Frame {
+    felix86_frame dispatcher_frame;
     u64 ra;
     u64 saved[callee_saved.size()];
     u64 counter;
@@ -624,6 +625,8 @@ double measure(const Test& test, const Width& width, bool throughput) {
     for (size_t i = 0; i < callee_saved.size(); i++) {
         as.SD(callee_saved[i], offsetof(Frame, saved) + i * sizeof(u64), biscuit::sp);
     }
+    as.LI(tmp, (u64)&g_vector_constants);
+    as.SD(tmp, offsetof(Frame, dispatcher_frame) + offsetof(felix86_frame, vector_constants), biscuit::sp);
     for (int ref = X86_REF_RAX; ref <= X86_REF_R15; ref++) {
         u64 value = ref == X86_REF_RAX ? 0x3f3f3f3f3f3f3f3full : ref == X86_REF_RDX ? 0 : 0x8181818181818181ull;
         as.LI(Allocations::allocatedGPR((x86_ref_e)ref), value);
