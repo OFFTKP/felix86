@@ -609,6 +609,13 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     biscuit::GPR rhs;
     getFusedOperands(rec, as, operands, mnemonic, *fused, lhs, rhs);
 
+    if (!consumer->is_cmov && next_operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && rec.zydisToSize(next_operands[0].reg.value) == X86_SIZE_BYTE) {
+        if (rec.knownZextWidth(next_operands[0]) == 8) {
+            // This way setcc on e.g. zeroed register can write the condition directly to the register and save a MV
+            cond = rec.getGPR(&next_operands[0], X86_SIZE_QWORD);
+        }
+    }
+
     biscuit::GPR value = cond;
     bool inverted = false;
     bool is_equality = fused->cond == BranchCond::EQ || fused->cond == BranchCond::NE;
@@ -8081,8 +8088,8 @@ FAST_HANDLE(BLENDVPD) {
     rec.v0Modified();
 }
 
-static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted, biscuit::GPR quiet_bit,
-                              biscuit::GPR default_nan) {
+static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted,
+                              biscuit::GPR quiet_bit, biscuit::GPR default_nan) {
     // NaN fixup per operation, because RISC-V changes these to the canonical NaN
     // If result is NaN, change it to 0xFFC00000
     as.VMFNE(v0, result, result);
