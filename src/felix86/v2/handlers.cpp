@@ -16973,7 +16973,6 @@ FAST_HANDLE(VCVTDQ2PD) {
 FAST_HANDLE(VCVTPD2DQ) {
     biscuit::Vec result = rec.scratchVecM2();
     biscuit::Vec src = rec.getVec(&operands[1]);
-    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_X_F(result, src);
