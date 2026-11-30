@@ -188,7 +188,7 @@ const uint64_t f64_int64_max = 0x43E0000000000000;
 const uint64_t f32_int32_max = 0x4F000000;
 const uint64_t f32_int64_max = 0x5F000000;
 
-/// Potentially modifies `dst` and `src`.
+/// Potentially modifies `dst`.
 static void CVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::GPR dst, x86_size_e src_size, biscuit::FPR src,
                                 biscuit::RMode rmode = RMode::DYN) {
     ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
@@ -223,7 +223,7 @@ static void CVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_s
     as.Bind(&no_indefinite);
 }
 
-/// Potentially modifies `dst` and `src`.
+/// Potentially modifies `dst`.
 static void VCVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::Vec dst, x86_size_e src_size, biscuit::Vec src,
                                  int element_count, biscuit::RMode rmode = RMode::DYN) {
     ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
@@ -238,14 +238,15 @@ static void VCVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_
     as.LI(indefinite_r, indefinite);
 
     if (src_size == X86_SIZE_QWORD && dst_size == X86_SIZE_DWORD) {
+        biscuit::Vec cvt = rec.scratchVec();
         biscuit::GPR largest_int = rec.scratch();
         rec.setVectorState(SEW::E64, element_count);
         as.LI(largest_int, INT32_MAX);
         if (rmode == RMode::RTZ)
-            as.VFCVT_RTZ_X_F(src, src);
+            as.VFCVT_RTZ_X_F(cvt, src);
         else
-            as.VFCVT_X_F(src, src);
-        as.VMSLE(v0, src, largest_int);
+            as.VFCVT_X_F(cvt, src);
+        as.VMSLE(v0, cvt, largest_int);
         as.VNOT(v0, v0);
     } else if (src_size == X86_SIZE_DWORD) {
         biscuit::GPR largest_int = rec.scratch();
@@ -8171,8 +8172,8 @@ FAST_HANDLE(BLENDVPD) {
     rec.v0Modified();
 }
 
-static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted, biscuit::GPR quiet_bit,
-                              biscuit::GPR default_nan) {
+static void dotProductFixNaNs(Assembler& as, biscuit::Vec result, biscuit::Vec first, biscuit::Vec second, biscuit::Vec quieted,
+                              biscuit::GPR quiet_bit, biscuit::GPR default_nan) {
     // NaN fixup per operation, because RISC-V changes these to the canonical NaN
     // If result is NaN, change it to 0xFFC00000
     as.VMFNE(v0, result, result);
