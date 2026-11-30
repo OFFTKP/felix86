@@ -10555,9 +10555,11 @@
         "disassembly": "vaddsubpd ymm1, ymm2, [rdi]"
     },
     "c4e3791dd100": {
-        "instruction_count": 8,
+        "instruction_count": 10,
         "expected_asm": [
             "VSETIVLI        zero, 8, e16, mf2, tu, mu",
+            "VMV.V.I         v2, 0x0(0)",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
             "ADDIW           ra, zero, 0x0(0)",
             "CSRRW           t1, ra, 0x2(2)",
             "VFNCVT.F.F.W    v2, xmm2, none",
@@ -10569,9 +10571,11 @@
         "disassembly": "vcvtps2ph xmm1, xmm2, 0x00"
     },
     "c4e3791d0f00": {
-        "instruction_count": 7,
+        "instruction_count": 9,
         "expected_asm": [
             "VSETIVLI        zero, 8, e16, mf2, tu, mu",
+            "VMV.V.I         v2, 0x0(0)",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
             "ADDIW           ra, zero, 0x0(0)",
             "CSRRW           t1, ra, 0x2(2)",
             "VFNCVT.F.F.W    v2, xmm1, none",
