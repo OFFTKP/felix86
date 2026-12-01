@@ -43,7 +43,7 @@
         ]
     },
     "crysis2": {
-        "instruction_count": 70,
+        "instruction_count": 69,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
             "LUI             t1, 0xd8(216)",
@@ -91,8 +91,7 @@
             "ADDI            rax, rdi, 0x0(0)",
             "ADDIW           t1, zero, 0xd0(208)",
             "ADD             ra, rsp, t1",
-            "ADDI            cf, ra, 0x0(0)",
-            "SLTU            cf, cf, rsp",
+            "SLTU            cf, ra, rsp",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",

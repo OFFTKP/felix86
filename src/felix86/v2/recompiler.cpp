@@ -2828,8 +2828,12 @@ void Recompiler::updateAuxiliarySbb(biscuit::GPR lhs, biscuit::GPR rhs, biscuit:
 
 void Recompiler::updateCarryAdd(biscuit::GPR lhs, biscuit::GPR result, x86_size_e size) {
     biscuit::GPR cf = flag(X86_REF_CF);
-    zext(cf, result, size);
-    as.SLTU(cf, cf, lhs);
+    if (size == X86_SIZE_QWORD) {
+        as.SLTU(cf, result, lhs);
+    } else {
+        zext(cf, result, size);
+        as.SLTU(cf, cf, lhs);
+    }
 }
 
 void Recompiler::updateCarrySub(biscuit::GPR lhs, biscuit::GPR rhs) {
@@ -2840,10 +2844,15 @@ void Recompiler::updateCarrySub(biscuit::GPR lhs, biscuit::GPR rhs) {
 void Recompiler::updateCarryAdc(biscuit::GPR lhs, biscuit::GPR result, biscuit::GPR result_2, x86_size_e size) {
     biscuit::GPR cf = flag(X86_REF_CF);
     biscuit::GPR temp = scratch();
-    zext(temp, result_2, size);
-    as.SLTU(temp, temp, cf);
-    zext(cf, result, size);
-    as.SLTU(cf, cf, lhs);
+    if (size == X86_SIZE_QWORD) {
+        as.SLTU(temp, result_2, cf);
+        as.SLTU(cf, result, lhs);
+    } else {
+        zext(temp, result_2, size);
+        as.SLTU(temp, temp, cf);
+        zext(cf, result, size);
+        as.SLTU(cf, cf, lhs);
+    }
     as.OR(cf, cf, temp);
     popScratch();
 }
