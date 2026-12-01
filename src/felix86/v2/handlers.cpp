@@ -18,6 +18,7 @@
 #include "felix86/common/x86_ref.hpp"
 #include "felix86/hle/seccomp.hpp"
 #include "felix86/hle/thunks.hpp"
+#include "felix86/v2/common_emit.hpp"
 #include "felix86/v2/handlers.hpp"
 #include "felix86/v2/recompiler.hpp"
 
@@ -15093,6 +15094,18 @@ FAST_HANDLE(INT) {
     }
 }
 
+static void callThunkTrampoline(Recompiler& rec, Assembler& as, u64 rip_after, void* trampoline) {
+    biscuit::GPR ripreg = Allocations::RIP();
+    u64 offset = rip_after - rec.getCurrentRipregValue();
+    if (offset != 0) {
+        rec.setCurrentRipregValue(rip_after);
+        rec.addi(ripreg, ripreg, offset);
+    }
+    rec.writebackState();
+    CommonEmit::call(as, (u64)trampoline, true);
+    rec.restoreState();
+}
+
 // INVLPG is used during thunking to do various special stuff based on the operand
 // It is an instruction that no userspace program should ever use which is why it was picked
 // ----------------------------------------------------------------------------------------------------
@@ -15118,11 +15131,9 @@ FAST_HANDLE(INVLPG) {
         size_t name_size = strlen(name);
         ASSERT(name_size > 0);
         VERBOSE("Generating trampoline for %s", name);
-        rec.writebackState();
-        void* trampoline = Thunks::generateTrampoline(true, as, name);
+        void* trampoline = Thunks::getTrampoline(name);
         ASSERT_MSG(trampoline != nullptr, "Failed to install trampoline for \"%s\" (%lx)", name, (u64)name);
-        rec.restoreState();
-        rip += name_size + 1; // also skip null byte
+        callThunkTrampoline(rec, as, rip + instruction.length + name_size + 1, trampoline);
         break;
     }
     case INVLPG_GENERATE_TRAMPOLINE_PTR: {
@@ -15136,11 +15147,9 @@ FAST_HANDLE(INVLPG) {
         const char* name = (const char*)(rip + instruction.length + 8 + signature_size + 1);
         size_t name_size = strlen(name);
         VERBOSE("Generating trampoline for %lx (%s %s)", address, name, signature);
-        rec.writebackState();
-        void* trampoline = Thunks::generateTrampoline(true, as, name, signature, address);
+        void* trampoline = Thunks::getTrampoline(name, signature, address);
         ASSERT_MSG(trampoline != nullptr, "Failed to install trampoline for %lx", address);
-        rec.restoreState();
-        rip += 8 + signature_size + 1 + name_size + 1; // also skip null bytes
+        callThunkTrampoline(rec, as, rip + instruction.length + 8 + signature_size + 1 + name_size + 1, trampoline);
         break;
     }
     case INVLPG_THUNK_CONSTRUCTOR: {

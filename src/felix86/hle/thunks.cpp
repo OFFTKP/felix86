@@ -25,11 +25,11 @@ void Thunks::initialize() {
     }
 }
 
-void* Thunks::generateTrampoline(bool, biscuit::Assembler&, const char*) {
+void* Thunks::getTrampoline(const char*) {
     return nullptr;
 }
 
-void* Thunks::generateTrampoline(bool, biscuit::Assembler&, const char*, const char*, u64) {
+void* Thunks::getTrampoline(const char*, const char*, u64) {
     return nullptr;
 }
 
@@ -1228,7 +1228,10 @@ void Thunks::initialize() {
     }
 }
 
-void* Thunks::generateTrampoline(bool relocatable, biscuit::Assembler& as, const char* name) {
+static std::unordered_map<std::string, void*> named_trampolines;
+static std::map<std::pair<u64, std::string>, void*> pointer_trampolines;
+
+void* Thunks::getTrampoline(const char* name) {
     if (!name) {
         return nullptr;
     }
@@ -1253,26 +1256,25 @@ void* Thunks::generateTrampoline(bool relocatable, biscuit::Assembler& as, const
     ASSERT(signature.size() > 0);
     ASSERT_MSG(target != 0, "Symbol has nullptr address: %s", name);
 
-    void* trampoline = as.GetCursorPointer();
-
-    GuestToHostMarshaller marshaller(name, signature);
-    marshaller.emitPrologue(as);
-    CommonEmit::call(as, target, relocatable);
-    marshaller.emitEpilogue(as);
-
+    auto guard = g_process_globals.thunks_lock.lock();
+    void*& trampoline = named_trampolines[sname];
+    if (!trampoline) {
+        GuestToHostMarshaller marshaller(name, signature);
+        trampoline = marshaller.emitPermanentTrampoline(target);
+    }
     return trampoline;
 }
 
-void* Thunks::generateTrampoline(bool relocatable, biscuit::Assembler& as, const char* name, const char* signature, u64 host_ptr) {
+void* Thunks::getTrampoline(const char* name, const char* signature, u64 host_ptr) {
     ASSERT(signature);
     ASSERT(host_ptr);
-    void* trampoline = as.GetCursorPointer();
 
-    GuestToHostMarshaller marshaller(name, signature);
-    marshaller.emitPrologue(as);
-    CommonEmit::call(as, host_ptr, relocatable);
-    marshaller.emitEpilogue(as);
-
+    auto guard = g_process_globals.thunks_lock.lock();
+    void*& trampoline = pointer_trampolines[{host_ptr, signature}];
+    if (!trampoline) {
+        GuestToHostMarshaller marshaller(name, signature);
+        trampoline = marshaller.emitPermanentTrampoline(host_ptr);
+    }
     return trampoline;
 }
 

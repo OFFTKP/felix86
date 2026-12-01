@@ -41,6 +41,8 @@ struct GuestToHostMarshaller {
     void emitPrologue(biscuit::Assembler& as);
     void emitEpilogue(biscuit::Assembler& as);
 
+    void* emitPermanentTrampoline(u64 host_target);
+
 private:
     std::string name, signature;
     int stack_size;

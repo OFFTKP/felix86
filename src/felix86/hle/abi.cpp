@@ -1,4 +1,5 @@
 #include <sys/mman.h>
+#include "felix86/common/frame.hpp"
 #include "felix86/common/global.hpp"
 #include "felix86/common/log.hpp"
 #include "felix86/common/qsbr.hpp"
@@ -7,6 +8,7 @@
 #include "felix86/common/utility.hpp"
 #include "felix86/hle/abi.hpp"
 #include "felix86/hle/signals.hpp"
+#include "felix86/v2/common_emit.hpp"
 #include "felix86/v2/recompiler.hpp"
 
 biscuit::GPR gprarg(int i) {
@@ -424,6 +426,67 @@ void GuestToHostMarshaller::emitEpilogue(biscuit::Assembler& as) {
     if (stack_size != 0) {
         as.ADDI(sp, sp, stack_size);
     }
+}
+
+struct alignas(16) ThunkCallFrame {
+    u64 return_address;
+    CodeCache* cache;
+    u64 generation;
+};
+
+static_assert(sizeof(ThunkCallFrame) % 16 == 0);
+
+static void felix86_thunk_enter(ThreadState* state, ThunkCallFrame* frame) {
+    CodeCache* cache = &state->recompiler->getCodeCache();
+    frame->cache = cache;
+    frame->generation = cache->codeGeneration(frame->return_address);
+    if (!state->IsOffline()) {
+        QSBR::mark_offline();
+    }
+}
+
+static u64 felix86_thunk_exit(ThreadState* state, ThunkCallFrame* frame) {
+    CodeCache* cache = &state->recompiler->getCodeCache();
+    if (cache->usesQSBR()) {
+        QSBR::mark_online();
+    }
+
+    const bool ruined = cache != frame->cache || cache->isCodeRuined(frame->return_address, frame->generation);
+    return ruined ? 0 : frame->return_address;
+}
+
+void* GuestToHostMarshaller::emitPermanentTrampoline(u64 host_target) {
+    u8 buffer[4096];
+    biscuit::Assembler as(buffer, sizeof(buffer));
+    biscuit::Label ruined;
+
+    as.ADDI(sp, sp, -(int)sizeof(ThunkCallFrame));
+    as.SD(ra, offsetof(ThunkCallFrame, return_address), sp);
+    as.MV(a0, Allocations::threadStatePointer());
+    as.MV(a1, sp);
+    CommonEmit::call(as, (u64)felix86_thunk_enter, true);
+
+    emitPrologue(as);
+    CommonEmit::call(as, host_target, true);
+    emitEpilogue(as);
+
+    as.MV(a0, Allocations::threadStatePointer());
+    as.MV(a1, sp);
+    CommonEmit::call(as, (u64)felix86_thunk_exit, true);
+    as.ADDI(sp, sp, sizeof(ThunkCallFrame));
+    as.BEQZ(a0, &ruined);
+    as.MV(ra, a0);
+    as.RET();
+
+    as.Bind(&ruined);
+    as.LD(t4, offsetof(felix86_frame, restore_and_compile_next_ptr), sp);
+    as.JR(t4);
+
+    const u64 size = (as.GetCodeBuffer().GetSizeInBytes() + 15) & ~15ull;
+    u8* const trampoline = g_thunk_storage.allocateRiscvStorage(size);
+    memcpy(trampoline, buffer, as.GetCodeBuffer().GetSizeInBytes());
+    flush_icache_global((u64)trampoline, (u64)trampoline + size);
+    return trampoline;
 }
 
 static void enter_dispatcher_for_callback(ThreadState* state) {
