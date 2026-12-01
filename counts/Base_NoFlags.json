@@ -1548,11 +1548,10 @@
         "disassembly": "or dx, 0x01"
     },
     "6683caff": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
-            "LUI             ra, 0x10(16)",
-            "ADDIW           ra, ra, 0xffffffff(-1)",
-            "OR              rdx, rdx, ra"
+            "LUI             ra, 0xffff0(1048560)",
+            "ORN             rdx, rdx, ra"
         ],
         "disassembly": "or dx, 0xFFFF"
     },
@@ -2060,11 +2059,10 @@
         "disassembly": "xor dx, 0x01"
     },
     "6683f2ff": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
-            "LUI             ra, 0x10(16)",
-            "ADDIW           ra, ra, 0xffffffff(-1)",
-            "XOR             rdx, rdx, ra"
+            "LUI             ra, 0xffff0(1048560)",
+            "XNOR            rdx, rdx, ra"
         ],
         "disassembly": "xor dx, 0xFFFF"
     },

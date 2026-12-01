@@ -3389,6 +3389,13 @@ u64 Recompiler::sextImmediate(u64 imm, ZyanU8 size) {
     }
 }
 
+static int liCost(u64 imm) {
+    u32 buffer[16];
+    biscuit::Assembler counter((u8*)buffer, sizeof(buffer));
+    counter.LI(biscuit::t0, imm);
+    return counter.GetCodeBuffer().GetSizeInBytes() / 4;
+}
+
 void Recompiler::addi(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
     if (imm == 0 && dst == src) {
         return;
@@ -3421,6 +3428,11 @@ void Recompiler::andi(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
         as.SRLI(dst, dst, shift);
     } else if (std::has_single_bit(~imm)) {
         as.BCLRI(dst, src, std::countr_zero(~imm));
+    } else if (liCost(~imm) < liCost(imm)) {
+        biscuit::GPR reg = scratch();
+        as.LI(reg, ~imm);
+        as.ANDN(dst, src, reg);
+        popScratch();
     } else {
         biscuit::GPR reg = scratch();
         as.LI(reg, imm);
@@ -3436,6 +3448,13 @@ void Recompiler::ori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
 
     if ((i64)imm >= -2048 && (i64)imm < 2048) {
         as.ORI(dst, src, imm);
+    } else if (std::has_single_bit(imm)) {
+        as.BSETI(dst, src, std::countr_zero(imm));
+    } else if (liCost(~imm) < liCost(imm)) {
+        biscuit::GPR reg = scratch();
+        as.LI(reg, ~imm);
+        as.ORN(dst, src, reg);
+        popScratch();
     } else {
         biscuit::GPR reg = scratch();
         as.LI(reg, imm);
@@ -3466,6 +3485,13 @@ void Recompiler::xori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
 
     if ((i64)imm >= -2048 && (i64)imm < 2048) {
         as.XORI(dst, src, imm);
+    } else if (std::has_single_bit(imm)) {
+        as.BINVI(dst, src, std::countr_zero(imm));
+    } else if (liCost(~imm) < liCost(imm)) {
+        biscuit::GPR reg = scratch();
+        as.LI(reg, ~imm);
+        as.XNOR(dst, src, reg);
+        popScratch();
     } else {
         biscuit::GPR reg = scratch();
         as.LI(reg, imm);
