@@ -10537,6 +10537,7 @@ FAST_HANDLE(CVTTPD2DQ) {
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_RTZ_X_F(dst, src);
     rec.v0Modified();
+    rec.setVectorState(SEW::E32, 4);
     as.VMV(v0, 0b1100);
     as.VAND(dst, dst, 0, VecMask::Yes);
     if (!g_config.unsafe_math) {
@@ -10553,6 +10554,7 @@ FAST_HANDLE(CVTPD2DQ) {
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_X_F(dst, src);
     rec.v0Modified();
+    rec.setVectorState(SEW::E32, 4);
     as.VMV(v0, 0b1100);
     as.VAND(dst, dst, 0, VecMask::Yes);
     if (!g_config.unsafe_math) {
