@@ -4,6 +4,7 @@
 #include "Zydis/DecoderTypes.h"
 #include "Zydis/SharedTypes.h"
 #include "biscuit/assembler.hpp"
+#include "biscuit/isa.hpp"
 #include "biscuit/label.hpp"
 #include "biscuit/registers.hpp"
 #include "biscuit/vector.hpp"
@@ -14,6 +15,7 @@
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
+#include "felix86/common/x86_ref.hpp"
 #include "felix86/hle/seccomp.hpp"
 #include "felix86/hle/thunks.hpp"
 #include "felix86/v2/handlers.hpp"
@@ -178,6 +180,94 @@ static void JCC(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction
 
     rec.jumpAndLinkConditional(cond, lhs, rhs, address_true, address_false);
     rec.stopCompiling();
+}
+
+const uint64_t f64_int32_max = 0x41E0000000000000;
+const uint64_t f64_int64_max = 0x43E0000000000000;
+const uint64_t f32_int32_max = 0x4F000000;
+const uint64_t f32_int64_max = 0x5F000000;
+
+/// Potentially modifies `dst`.
+static void CVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::GPR dst, x86_size_e src_size, biscuit::FPR src,
+                                biscuit::RMode rmode = RMode::DYN) {
+    ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
+    ASSERT(dst_size == X86_SIZE_DWORD || dst_size == X86_SIZE_QWORD);
+    ASSERT(rmode == RMode::DYN || rmode == RMode::RTZ);
+
+    Label no_indefinite;
+    biscuit::GPR tmp = rec.scratch();
+
+    uint64_t intmax = dst_size == X86_SIZE_DWORD ? (src_size == X86_SIZE_DWORD ? f32_int32_max : f64_int32_max)
+                                                 : (src_size == X86_SIZE_DWORD ? f32_int64_max : f64_int64_max);
+    uint64_t indefinite = dst_size == X86_SIZE_DWORD ? (uint64_t)1 << 31 : (uint64_t)1 << 63;
+
+    if (src_size == X86_SIZE_QWORD && dst_size == X86_SIZE_DWORD) {
+        biscuit::GPR int64 = rec.scratch();
+        as.LI(tmp, (uint64_t)INT32_MAX + 1);
+        as.FCVT_L_D(int64, src, rmode);
+        as.SLT(tmp, int64, tmp);
+    } else if (src_size == X86_SIZE_DWORD) {
+        biscuit::FPR cmp_f = rec.scratchFPR();
+        as.LI(tmp, intmax);
+        as.FMV_W_X(cmp_f, tmp);
+        as.FLT_S(tmp, src, cmp_f);
+    } else {
+        biscuit::FPR cmp_f = rec.scratchFPR();
+        as.LI(tmp, intmax);
+        as.FMV_D_X(cmp_f, tmp);
+        as.FLT_D(tmp, src, cmp_f);
+    }
+    as.BNEZ(tmp, &no_indefinite);
+    as.LI(dst, indefinite);
+    as.Bind(&no_indefinite);
+}
+
+/// Potentially modifies `dst`.
+static void VCVT_indefiniteCheck(Recompiler& rec, Assembler& as, x86_size_e dst_size, biscuit::Vec dst, x86_size_e src_size, biscuit::Vec src,
+                                 int element_count, biscuit::RMode rmode = RMode::DYN) {
+    ASSERT(src_size == X86_SIZE_DWORD || src_size == X86_SIZE_QWORD);
+    ASSERT(dst_size == X86_SIZE_DWORD || dst_size == X86_SIZE_QWORD);
+    ASSERT(rmode == RMode::DYN || rmode == RMode::RTZ);
+
+    uint64_t intmax = dst_size == X86_SIZE_DWORD ? (src_size == X86_SIZE_DWORD ? f32_int32_max : f64_int32_max)
+                                                 : (src_size == X86_SIZE_DWORD ? f32_int64_max : f64_int64_max);
+    uint64_t indefinite = dst_size == X86_SIZE_DWORD ? (uint64_t)1 << 31 : (uint64_t)1 << 63;
+
+    biscuit::GPR indefinite_r = rec.scratch();
+    as.LI(indefinite_r, indefinite);
+
+    if (src_size == X86_SIZE_QWORD && dst_size == X86_SIZE_DWORD) {
+        biscuit::Vec cvt = rec.scratchVec();
+        biscuit::GPR largest_int = rec.scratch();
+        rec.setVectorState(SEW::E64, element_count);
+        as.LI(largest_int, INT32_MAX);
+        if (rmode == RMode::RTZ)
+            as.VFCVT_RTZ_X_F(cvt, src);
+        else
+            as.VFCVT_X_F(cvt, src);
+        as.VMSLE(v0, cvt, largest_int);
+        as.VNOT(v0, v0);
+    } else if (src_size == X86_SIZE_DWORD) {
+        biscuit::GPR largest_int = rec.scratch();
+        biscuit::FPR largest_int_f = rec.scratchFPR();
+        as.LI(largest_int, intmax);
+        rec.setVectorState(SEW::E32, element_count);
+        as.FMV_W_X(largest_int_f, largest_int);
+        as.VMFLT(v0, src, largest_int_f);
+        as.VNOT(v0, v0);
+    } else {
+        biscuit::GPR largest_int = rec.scratch();
+        biscuit::FPR largest_int_f = rec.scratchFPR();
+        as.LI(largest_int, intmax);
+        rec.setVectorState(SEW::E64, element_count);
+        as.FMV_D_X(largest_int_f, largest_int);
+        as.VMFLT(v0, src, largest_int_f);
+        as.VNOT(v0, v0);
+    }
+    if (dst_size == X86_SIZE_DWORD && dst_size != src_size)
+        rec.setVectorState(SEW::E32, element_count);
+    as.VMERGE(dst, dst, indefinite_r);
+    rec.v0Modified();
 }
 
 enum class FusedCompare {
@@ -10356,35 +10446,22 @@ FAST_HANDLE(CVTSI2SS) {
 FAST_HANDLE(CVTTSS2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::FPR src_f = rec.scratchFPR();
-    biscuit::FPR cmp_max_int = rec.scratchFPR();
-    biscuit::GPR tmp_int = rec.scratch();
-
-    uint64_t intmax = 0;
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
 
     rec.setVectorState(SEW::E32, 1);
     as.VFMV_FS(src_f, src);
     if (gpr_size == X86_SIZE_DWORD) {
-        intmax = 0x4F000000;
         as.FCVT_W_S(dst, src_f, RMode::RTZ);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        intmax = 0x5F000000;
         as.FCVT_L_S(dst, src_f, RMode::RTZ);
     } else {
         UNREACHABLE();
     }
 
-    Label no_indefinite;
-    as.LI(tmp_int, intmax);
-    as.FMV_W_X(cmp_max_int, tmp_int);
-    as.FLT_S(tmp_int, src_f, cmp_max_int);
-    as.BNEZ(tmp_int, &no_indefinite);
-    if (gpr_size == X86_SIZE_DWORD)
-        as.LI(dst, (uint64_t)1 << 31);
-    else
-        as.LI(dst, (uint64_t)1 << 63);
-    as.Bind(&no_indefinite);
+    if (!g_config.unsafe_math) {
+        CVT_indefiniteCheck(rec, as, gpr_size, dst, X86_SIZE_DWORD, src_f, RMode::RTZ);
+    }
 
     rec.setGPR(&operands[0], dst);
 }
@@ -10394,34 +10471,20 @@ FAST_HANDLE(CVTTSD2SI) {
     biscuit::Vec src = rec.getVec(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
     biscuit::FPR src_d = rec.scratchFPR();
-    biscuit::FPR cmp_max_int = rec.scratchFPR();
-    biscuit::GPR tmp_int = rec.scratch();
-
-    uint64_t intmax = 0;
-
-    Label no_indefinite;
 
     rec.setVectorState(SEW::E64, 1);
     as.VFMV_FS(src_d, src);
     if (gpr_size == X86_SIZE_DWORD) {
-        intmax = 0x41E0000000000000;
         as.FCVT_W_D(dst, src_d, RMode::RTZ);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        intmax = 0x43E0000000000000;
         as.FCVT_L_D(dst, src_d, RMode::RTZ);
     } else {
         UNREACHABLE();
     }
 
-    as.LI(tmp_int, intmax);
-    as.FMV_D_X(cmp_max_int, tmp_int);
-    as.FLT_D(tmp_int, src_d, cmp_max_int);
-    as.BNEZ(tmp_int, &no_indefinite);
-    if (gpr_size == X86_SIZE_DWORD)
-        as.LI(dst, (uint64_t)1 << 31);
-    else
-        as.LI(dst, (uint64_t)1 << 63);
-    as.Bind(&no_indefinite);
+    if (!g_config.unsafe_math) {
+        CVT_indefiniteCheck(rec, as, gpr_size, dst, X86_SIZE_QWORD, src_d, RMode::RTZ);
+    }
 
     rec.setGPR(&operands[0], dst);
 }
@@ -10448,126 +10511,62 @@ FAST_HANDLE(CVTPS2PD) {
 }
 
 FAST_HANDLE(CVTTPS2DQ) {
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_S_W(largest_int_f, largest_int);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    rec.v0Modified();
     as.VFCVT_RTZ_X_F(dst, src);
-    as.VMERGE(dst, dst, indefinite);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, 4, RMode::RTZ);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTPS2DQ) {
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_S_W(largest_int_f, largest_int);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    rec.v0Modified();
     as.VFCVT_X_F(dst, src);
-    as.VMERGE(dst, dst, indefinite);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, 4);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTTPD2DQ) {
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_D_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(class_bits, class_bits, x0);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
-    as.VFNCVT_RTZ_X_F(result, src);
-
+    as.VFNCVT_RTZ_X_F(dst, src);
+    rec.v0Modified();
     rec.setVectorState(SEW::E32, 4);
-    as.VMOR(v0, class_bits, bigger_bits);
-    rec.v0Modified();
-    as.VMERGE(dst, result, indefinite);
     as.VMV(v0, 0b1100);
-    rec.v0Modified();
     as.VAND(dst, dst, 0, VecMask::Yes);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, 2, RMode::RTZ);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTPD2DQ) {
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_D_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(class_bits, class_bits, x0);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
-    as.VFNCVT_X_F(result, src);
-
+    as.VFNCVT_X_F(dst, src);
+    rec.v0Modified();
     rec.setVectorState(SEW::E32, 4);
-    as.VMOR(v0, class_bits, bigger_bits);
-    rec.v0Modified();
-    as.VMERGE(dst, result, indefinite);
     as.VMV(v0, 0b1100);
-    rec.v0Modified();
     as.VAND(dst, dst, 0, VecMask::Yes);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, 2);
+    }
     rec.setVec(&operands[0], dst);
 }
 
@@ -10582,60 +10581,28 @@ FAST_HANDLE(CVTPI2PD) {
 }
 
 FAST_HANDLE(CVTPD2PI) {
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_D_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    rec.v0Modified();
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2, LMUL::MF2);
     as.VFNCVT_X_F(dst, src);
-    as.VMERGE(dst, dst, indefinite);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, 2);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTTPD2PI) {
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_D_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E64, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    rec.v0Modified();
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2, LMUL::MF2);
     as.VFNCVT_RTZ_X_F(dst, src);
-    as.VMERGE(dst, dst, indefinite);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, 2, RMode::RTZ);
+    }
     rec.setVec(&operands[0], dst);
 }
 
@@ -10650,60 +10617,28 @@ FAST_HANDLE(CVTPI2PS) {
 }
 
 FAST_HANDLE(CVTPS2PI) {
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR limit = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_S_W(limit, largest_int);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGE(bigger_bits, src, limit);
-    as.VMSNE(class_bits, class_bits, x0);
-    as.VFCVT_X_F(result, src);
-    as.VMOR(v0, class_bits, bigger_bits);
-    rec.v0Modified();
-    as.VMERGE(dst, result, indefinite);
-
+    as.VFCVT_X_F(dst, src);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, 2);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(CVTTPS2PI) {
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR limit = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_S_W(limit, largest_int);
+    dst = dst == src ? rec.scratchVec() : dst;
 
     rec.setVectorState(SEW::E32, 2);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGE(bigger_bits, src, limit);
-    as.VMSNE(class_bits, class_bits, x0);
-    as.VFCVT_RTZ_X_F(result, src);
-    as.VMOR(v0, class_bits, bigger_bits);
-    rec.v0Modified();
-    as.VMERGE(dst, result, indefinite);
-
+    as.VFCVT_RTZ_X_F(dst, src);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, 2, RMode::RTZ);
+    }
     rec.setVec(&operands[0], dst);
 }
 
@@ -10873,19 +10808,21 @@ FAST_HANDLE(MOVSS) {
 FAST_HANDLE(CVTSS2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::FPR src_f = rec.scratchFPR();
     biscuit::GPR dst = rec.getGPR(&operands[0]);
-    biscuit::FPR temp = rec.scratchFPR();
 
+    rec.setVectorState(SEW::E32, 1);
+    as.VFMV_FS(src_f, src);
     if (gpr_size == X86_SIZE_DWORD) {
-        rec.setVectorState(SEW::E32, 1);
-        as.VFMV_FS(temp, src);
-        as.FCVT_W_S(dst, temp);
+        as.FCVT_W_S(dst, src_f);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        rec.setVectorState(SEW::E32, 1);
-        as.VFMV_FS(temp, src);
-        as.FCVT_L_S(dst, temp);
+        as.FCVT_L_S(dst, src_f);
     } else {
         UNREACHABLE();
+    }
+
+    if (!g_config.unsafe_math) {
+        CVT_indefiniteCheck(rec, as, gpr_size, dst, X86_SIZE_DWORD, src_f);
     }
 
     rec.setGPR(&operands[0], dst);
@@ -10895,36 +10832,22 @@ FAST_HANDLE(CVTSD2SI) {
     x86_size_e gpr_size = rec.getSize(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
     biscuit::GPR dst = rec.getGPR(&operands[0]);
-    biscuit::GPR max = rec.scratch();
-    biscuit::FPR max_f = rec.scratchFPR();
-    biscuit::GPR class_bits = rec.scratch();
-    biscuit::GPR cond = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::FPR temp = rec.scratchFPR();
+    biscuit::FPR src_f = rec.scratchFPR();
 
     rec.setVectorState(SEW::E64, 1);
     if (gpr_size == X86_SIZE_DWORD) {
-        as.LI(indefinite, 0x8000'0000);
-        as.ADDI(max, indefinite, -1);
-        as.FCVT_D_W(max_f, max);
-        as.VFMV_FS(temp, src);
-        as.FCVT_W_D(dst, temp);
+        as.VFMV_FS(src_f, src);
+        as.FCVT_W_D(dst, src_f);
     } else if (gpr_size == X86_SIZE_QWORD) {
-        as.LI(indefinite, 0x8000'0000'0000'0000);
-        as.ADDI(max, indefinite, -1);
-        as.FCVT_D_L(max_f, max);
-        as.VFMV_FS(temp, src);
-        as.FCVT_L_D(dst, temp);
+        as.VFMV_FS(src_f, src);
+        as.FCVT_L_D(dst, src_f);
     } else {
         UNREACHABLE();
     }
 
-    as.FLT_D(cond, max_f, temp);
-    as.FCLASS_D(class_bits, temp);
-    as.ANDI(class_bits, class_bits, 0b1110000001);
-    as.SNEZ(class_bits, class_bits);
-    as.OR(cond, cond, class_bits);
-    rec.cmov(dst, indefinite, dst, cond);
+    if (!g_config.unsafe_math) {
+        CVT_indefiniteCheck(rec, as, gpr_size, dst, X86_SIZE_QWORD, src_f);
+    }
 
     rec.setGPR(&operands[0], dst);
 }
@@ -17059,52 +16982,12 @@ FAST_HANDLE(VCVTDQ2PD) {
 FAST_HANDLE(VCVTPD2DQ) {
     biscuit::Vec result = rec.scratchVecM2();
     biscuit::Vec src = rec.getVec(&operands[1]);
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
-
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_D_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(class_bits, class_bits, x0);
 
     rec.setVectorState(SEW::E32, 4, LMUL::MF2);
     as.VFNCVT_X_F(result, src);
-
-    rec.setVectorState(SEW::E32, 8);
-    as.VMOR(v0, class_bits, bigger_bits);
-    rec.v0Modified();
-    as.VMERGE(result, result, indefinite);
-
-    bool is_xmms = !instruction.raw.vex.L;
-    if (is_xmms) {
-        rec.setVectorState(SEW::E64, 4);
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        rec.vsplat(v0, 0b1110);
-        as.VAND(result, result, 0, VecMask::Yes);
-        rec.v0Modified();
-        as.VMV1R(dst, result); // saves having to use the mask to zero upper bits
-        rec.setVec(&operands[0], dst);
-    } else {
-        rec.setVec(&operands[0], result);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, result, X86_SIZE_QWORD, src, 4);
     }
-}
-
-FAST_HANDLE(VCVTTPD2DQ) {
-    biscuit::Vec result = rec.scratchVecM2();
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    rec.setVectorState(SEW::E32, 4, LMUL::MF2);
-    as.VFNCVT_RTZ_X_F(result, src);
 
     bool is_xmms = !instruction.raw.vex.L;
     if (is_xmms) {
@@ -17159,34 +17042,58 @@ FAST_HANDLE(VCVTPS2DQ) {
     bool is_xmms = !instruction.raw.vex.L;
     biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
+    dst = dst == src ? rec.scratchVec() : dst;
     int element_count = 8 / (is_xmms ? 2 : 1);
-    biscuit::GPR mask = rec.scratch();
-    biscuit::GPR indefinite = rec.scratch();
-    biscuit::GPR largest_int = rec.scratch();
-    biscuit::FPR largest_int_f = rec.scratchFPR();
-    biscuit::Vec class_bits = rec.scratchVec();
-    biscuit::Vec bigger_bits = rec.scratchVec();
 
-    as.LI(indefinite, 0x8000'0000);
-    as.LI(mask, 0b1110000001);
-    as.ADDI(largest_int, indefinite, -1);
-    as.FCVT_S_W(largest_int_f, largest_int);
-
-    rec.setVectorState(SEW::E32, element_count);
-    as.VFCLASS(class_bits, src);
-    as.VAND(class_bits, class_bits, mask);
-    as.VMFGT(bigger_bits, src, largest_int_f);
-    as.VMSNE(v0, class_bits, x0);
-    as.VMOR(v0, v0, bigger_bits);
-    rec.v0Modified();
     rec.setVectorState(SEW::E32, element_count);
     as.VFCVT_X_F(dst, src);
-    as.VMERGE(dst, dst, indefinite);
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, element_count);
+    }
     rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VCVTTPS2DQ) {
-    AVX_Operation(rec, as, instruction, operands, (FuncPtr2)&Assembler::VFCVT_RTZ_X_F, SEW::E32, 8);
+    if (!g_config.unsafe_math) {
+        bool is_xmms = !instruction.raw.vex.L;
+        int element_count = is_xmms ? 4 : 8;
+        biscuit::Vec dst = rec.scratchVec();
+        biscuit::Vec src = rec.getVec(&operands[1]);
+        dst = dst == src ? rec.scratchVec() : dst;
+        rec.setVectorState(SEW::E32, element_count);
+        as.VFCVT_RTZ_X_F(dst, src);
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_DWORD, src, element_count, RMode::RTZ);
+        rec.setVec(&operands[0], dst);
+    } else {
+        AVX_Operation(rec, as, instruction, operands, (FuncPtr2)&Assembler::VFCVT_RTZ_X_F, SEW::E32, 8);
+    }
+}
+
+FAST_HANDLE(VCVTTPD2DQ) {
+    biscuit::Vec result = rec.scratchVecM2();
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::Vec dst;
+
+    rec.setVectorState(SEW::E32, 4, LMUL::MF2);
+    as.VFNCVT_RTZ_X_F(result, src);
+
+    bool is_xmms = !instruction.raw.vex.L;
+    if (is_xmms) {
+        rec.setVectorState(SEW::E64, 4);
+        dst = g_config.unsafe_math ? rec.getVec(&operands[0]) : rec.scratchVec();
+        rec.vsplat(v0, 0b1110);
+        as.VAND(result, result, 0, VecMask::Yes);
+        rec.v0Modified();
+        as.VMV1R(dst, result); // saves having to use the mask to zero upper bits
+    } else {
+        dst = result;
+    }
+
+    if (!g_config.unsafe_math) {
+        VCVT_indefiniteCheck(rec, as, X86_SIZE_DWORD, dst, X86_SIZE_QWORD, src, is_xmms ? 2 : 4, RMode::RTZ);
+    }
+
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VCVTSD2SI) {
