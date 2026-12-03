@@ -743,6 +743,87 @@ bool Mapper::check_smc_trackers(u64 address, u64 size, const std::vector<u32>& o
     return false;
 }
 
+u32 Mapper::smc_clock_ms() {
+    timespec now;
+    clock_gettime(CLOCK_MONOTONIC_COARSE, &now);
+    return now.tv_sec * 1000 + now.tv_nsec / 1'000'000;
+}
+
+void Mapper::count_smc_hit(PageSmcInfo& info, u32 now_ms) {
+    if (info.smc_hits == 0 || (u32)(now_ms - info.last_smc_ms) > g_config.smc_window_ms) {
+        info.smc_hits = 1;
+    } else if (info.smc_hits < g_config.smc_threshold) {
+        info.smc_hits++;
+    }
+    info.last_smc_ms = now_ms;
+}
+
+void Mapper::add_smc_hits(const std::vector<u64>& pages) {
+    if (pages.empty()) {
+        return;
+    }
+
+    const u32 now_ms = smc_clock_ms();
+    auto guard = smc_pages_rwlock.lock_write();
+    for (u64 page : pages) {
+        count_smc_hit(smc_pages[page], now_ms);
+    }
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+}
+
+void Mapper::add_smc_hit(u64 page) {
+    const u32 now_ms = smc_clock_ms();
+    auto guard = smc_pages_rwlock.lock_write();
+    count_smc_hit(smc_pages[page], now_ms);
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+}
+
+bool Mapper::is_smc_hot(u64 start, u64 end) {
+    if (smc_pages_count.load(std::memory_order_acquire) == 0) {
+        return false;
+    }
+
+    const u64 start_page = start & ~0xFFFull;
+    const u64 end_page = (end - 1) & ~0xFFFull;
+    std::optional<u32> now_ms;
+    auto guard = smc_pages_rwlock.lock_read();
+    for (u64 page = start_page; page <= end_page; page += 0x1000) {
+        auto it = smc_pages.find(page);
+        if (it != smc_pages.end() && it->second.smc_hits >= g_config.smc_threshold) {
+            if (!now_ms) {
+                now_ms = smc_clock_ms();
+            }
+            if ((u32)(*now_ms - it->second.last_smc_ms) <= g_config.smc_window_ms) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Mapper::reset_smc_hits(u64 start, u64 end) {
+    ASSERT_MSG((start & 0xFFF) == 0, "Unaligned SMC reset start %lx", start);
+    ASSERT_MSG(end >= start, "Bad SMC reset range %lx-%lx", start, end);
+    if (smc_pages_count.load(std::memory_order_acquire) == 0) {
+        return;
+    }
+
+    if (end == start) {
+        return;
+    }
+
+    const u64 page_count = (end - start - 1) / 0x1000 + 1;
+    auto guard = smc_pages_rwlock.lock_write();
+    if (page_count < smc_pages.size()) {
+        for (u64 i = 0; i < page_count; i++) {
+            smc_pages.erase(start + i * 0x1000);
+        }
+    } else {
+        std::erase_if(smc_pages, [&](const auto& entry) { return entry.first >= start && entry.first < end; });
+    }
+    smc_pages_count.store(smc_pages.size(), std::memory_order_release);
+}
+
 void Mapper::lock_before_fork() {
     smc_lock.lock_before_fork();
 }

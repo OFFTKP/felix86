@@ -68,14 +68,17 @@ struct Mapper {
     void before_fork() {
         rwlock.before_fork();
         ro_host_pages_rwlock.before_fork();
+        smc_pages_rwlock.before_fork();
     }
 
     void after_fork_parent() {
+        smc_pages_rwlock.after_fork_parent();
         ro_host_pages_rwlock.after_fork_parent();
         rwlock.after_fork_parent();
     }
 
     void after_fork_child() {
+        smc_pages_rwlock.after_fork_child();
         ro_host_pages_rwlock.after_fork_child();
         rwlock.after_fork_child();
     }
@@ -86,6 +89,14 @@ struct Mapper {
 
     // Returns whether any pages have been modified since last check
     bool check_smc_trackers(u64 address, u64 size, const std::vector<u32>& old);
+
+    void add_smc_hits(const std::vector<u64>& pages);
+
+    void add_smc_hit(u64 page);
+
+    bool is_smc_hot(u64 start, u64 end);
+
+    void reset_smc_hits(u64 start, u64 end);
 
     void mark_ro(u64 address, u64 size);
 
@@ -103,6 +114,25 @@ private:
     // We don't lock the entire compile section, we use smc_counters to check if protections have changed
     // This short lived lock ensures the block invalidation to the smc_counters bump doesn't race
     Semaphore smc_lock;
+
+    union PageSmcInfo {
+        struct {
+            // How many SMC hits this page got in a row, each at most smc_window_ms after the previous one. After smc_threshold
+            // the blocks on this page no longer protect it and are compiled as self-validating blocks
+            u64 smc_hits : 8;
+            u64 last_smc_ms : 32;
+            u64 unused : 24;
+        };
+        u64 raw{};
+    };
+
+    static u32 smc_clock_ms();
+
+    void count_smc_hit(PageSmcInfo& info, u32 now_ms);
+
+    RWLock smc_pages_rwlock{};
+    std::atomic<u64> smc_pages_count{};
+    std::unordered_map<u64, PageSmcInfo> smc_pages{};
 
     Freelist freelist;
     std::unordered_map<u64, int> page_to_shmid{};

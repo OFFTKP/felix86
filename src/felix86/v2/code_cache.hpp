@@ -44,6 +44,12 @@ enum class PendingLinkFlags : u64 {
     HasReturnHint = 0x8000'0000'0000'0000,
 };
 
+enum class InvalidationKind {
+    Reset,
+    Modify,
+    NoExec,
+};
+
 struct BlockMetadata {
     u64 host_address{};
     u64 guest_address{};
@@ -51,17 +57,7 @@ struct BlockMetadata {
     // and the size of the risc-v instructions used to translate it
     std::vector<TranslationSize> translation_sizes{};
     std::vector<u16> dirty_upper_gprs{};
-    union {
-        struct {
-            // How many times this block was recompiled. After smc_threshold it will no longer protect the page
-            // and instead emit a self-validating block
-            u64 smc_hits : 8;
-            u64 self_validating : 1;
-            u64 last_smc_ms : 32;
-            u64 unused : 23;
-        };
-        u64 raw{};
-    } misc_info{};
+    bool self_validating{};
 };
 
 struct CodeCachePointers {
@@ -136,10 +132,15 @@ struct CodeCache {
 
         int blocks = 0;
         for (auto it = lower; it != upper; it++) {
-            blocks += std::erase_if(it->second, should_erase);
+            const u64 page = it->first;
+            blocks += std::erase_if(it->second, [&](BlockMetadata* block) { return should_erase(block, page); });
         }
         return blocks;
     }
+
+    int invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages);
+
+    bool invalidateBlock(BlockMetadata* block);
 
     void clear();
 
