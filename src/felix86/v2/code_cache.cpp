@@ -8,6 +8,7 @@
 #include "felix86/common/perf.hpp"
 #include "felix86/common/utility.hpp"
 #include "felix86/v2/code_cache.hpp"
+#include "felix86/v2/recompiler.hpp"
 
 constexpr static u64 code_cache_sizes[] = {
     4 * MB,
@@ -155,6 +156,32 @@ BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {
         return nullptr;
     }
     return block;
+}
+
+int CodeCache::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages) {
+    const bool is_smc = kind != InvalidationKind::Reset;
+    const bool keep_self_validating = kind == InvalidationKind::Modify;
+    return eraseBlocksInRange(start, end, [&](BlockMetadata* block, u64 page) {
+        if (keep_self_validating && block->self_validating) {
+            // Don't invalidate self-validating blocks
+            return false;
+        }
+        if (invalidateBlock(block) && is_smc && (smc_pages.empty() || smc_pages.back() != page)) {
+            smc_pages.push_back(page);
+        }
+        return true;
+    });
+}
+
+bool CodeCache::invalidateBlock(BlockMetadata* block) {
+    u64 host_address = __atomic_load_n(&block->host_address, __ATOMIC_SEQ_CST);
+    if (host_address == 0) {
+        return false;
+    }
+
+    block->self_validating = false;
+    Recompiler::patchBlockEntry(host_address);
+    return true;
 }
 
 void CodeCache::clear() {

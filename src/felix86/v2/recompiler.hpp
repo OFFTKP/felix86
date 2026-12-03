@@ -34,12 +34,6 @@ constexpr int scan_ahead_count = 64;
 constexpr int scan_ahead_budget = 512;
 constexpr int scan_ahead_depth = 2;
 
-enum class InvalidationKind {
-    Reset,
-    Modify,
-    NoExec,
-};
-
 enum class SequenceResult {
     Compiled,
     Modified,
@@ -380,8 +374,6 @@ struct Recompiler {
 
     void jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true, u64 rip_false);
 
-    bool invalidateBlock(BlockMetadata* block);
-
     void linkPublishedBlock(const BlockMetadata* metadata, const PublishInfo& info);
 
     bool isInStagingBuffer(const u8* pointer) const {
@@ -401,8 +393,6 @@ struct Recompiler {
     void insertSafepoint();
 
     static void invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind = InvalidationKind::Reset);
-
-    int invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages);
 
     bool isSingleStepping() const {
         return g_config.single_step || compile_state.single_step_mode != SingleStepMode::None;

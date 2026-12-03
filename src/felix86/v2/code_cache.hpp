@@ -44,6 +44,12 @@ enum class PendingLinkFlags : u64 {
     HasReturnHint = 0x8000'0000'0000'0000,
 };
 
+enum class InvalidationKind {
+    Reset,
+    Modify,
+    NoExec,
+};
+
 struct BlockMetadata {
     u64 host_address{};
     u64 guest_address{};
@@ -131,6 +137,10 @@ struct CodeCache {
         }
         return blocks;
     }
+
+    int invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages);
+
+    bool invalidateBlock(BlockMetadata* block);
 
     void clear();
 
