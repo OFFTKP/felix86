@@ -222,12 +222,15 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
     BlockMetadata& metadata = state->recompiler->getBlockMetadata(address);
     if (metadata.host_address == (u64)invalid_block) {
         ASSERT(invalid_block);
-        if (metadata.misc_info.self_validating) {
+        if (metadata.self_validating) {
             if (g_config.print_invalidations) {
                 WARN("Self-validation failed for block at %lx", rip);
             }
-            metadata.misc_info.self_validating = 0;
-            addSmcHit(metadata);
+            metadata.self_validating = false;
+            // TODO: This makes the start of the self-validating block get a hit at its start page, and if
+            // the block crosses guest pages this may not be the page the SMC actually happened.
+            // This isn't a correctness issue but a bad SMC hit
+            addSmcHit(rip);
             patchBlockEntry((u64)invalid_block);
             flush_icache((u64)invalid_block, (u64)invalid_block + 4);
         }
@@ -393,7 +396,10 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
         } else if (result == SequenceResult::Overran) {
             ASSERT_MSG(++overruns < 16, "Block at %016lx keeps compiling past its protected pages", rip);
         } else if (result == SequenceResult::Modified) {
-            addSmcHit(getBlockMetadata(address));
+            // TODO: this should hit where the SMC happened, not `rip`. `rip` could be on a different
+            // page than where the SMC would happen, which is not a correctness issue but would
+            // add an smc hit on a wrong page
+            addSmcHit(rip);
         }
     } while (result != SequenceResult::Compiled);
     compile_state.superblocks_disabled = false;
@@ -498,12 +504,12 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
     published->guest_address = info.guest_rip;
     published->translation_sizes.assign(compile_state.translation_sizes.begin(), compile_state.translation_sizes.end());
     published->dirty_upper_gprs.assign(compile_state.dirty_upper_gprs.begin(), compile_state.dirty_upper_gprs.end());
-    published->misc_info.self_validating = info.self_validating;
+    published->self_validating = info.self_validating;
     code_cache->addBlockToPages(published, info.guest_rip, info.guest_rip_end);
 
     if (compile_state.track_smc && g_mapper->check_smc_trackers(info.guest_rip, protect_end - info.guest_rip, compile_state.smc_trackers)) {
         code_cache->eraseBlocksInRange(info.guest_rip & ~0xFFFull, info.guest_rip_end,
-                                       [published](BlockMetadata* block) { return block == published; });
+                                       [published](BlockMetadata* block, u64) { return block == published; });
         published->host_address = 0;
         return nullptr;
     }
@@ -549,9 +555,8 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 
     compile_state.mode32 = mode32;
     compile_state.decoder_initialized = false; // TODO: don't invalidate if same mode32 as before
-    TaggedAddress address = TaggedAddress::make(rip, mode32);
-    BlockMetadata& block_meta = getBlockMetadata(address);
-    bool is_self_validating = g_config.self_validating_blocks && shouldSelfValidate(block_meta) && !checkIfBreakpoint(rip);
+    bool is_self_validating =
+        g_config.self_validating_blocks && protect_end && shouldSelfValidate(rip, std::max(*protect_end, rip + 1)) && !checkIfBreakpoint(rip);
     if (is_self_validating) {
         compile_state.block_self_validating = true;
         compile_state.self_validating_start = rip;
@@ -4012,21 +4017,15 @@ void Recompiler::setTOP(biscuit::GPR new_top) {
     as.SB(new_top, offsetof(ThreadState, ctx.fpu_top), Allocations::threadStatePointer());
 }
 
-void Recompiler::invalidateBlock(BlockMetadata* block, bool is_smc) {
+bool Recompiler::invalidateBlock(BlockMetadata* block) {
     u64 host_address = __atomic_load_n(&block->host_address, __ATOMIC_SEQ_CST);
-    if (!is_smc) {
-        block->misc_info.smc_hits = 0;
-    }
-
     if (host_address == 0) {
-        return;
+        return false;
     }
 
-    block->misc_info.self_validating = 0;
+    block->self_validating = false;
     patchBlockEntry(host_address);
-    if (is_smc) {
-        addSmcHit(*block);
-    }
+    return true;
 }
 
 void Recompiler::patchBlockEntry(u64 host_address) {
@@ -4050,27 +4049,12 @@ void Recompiler::patchBlockEntry(u64 host_address) {
     __atomic_exchange_n(address, storage, __ATOMIC_SEQ_CST);
 }
 
-u32 Recompiler::smcClockMs() {
-    timespec now;
-    clock_gettime(CLOCK_MONOTONIC_COARSE, &now);
-    return now.tv_sec * 1000 + now.tv_nsec / 1'000'000;
+bool Recompiler::shouldSelfValidate(u64 start, u64 end) {
+    return g_mapper->is_smc_hot(start, end);
 }
 
-bool Recompiler::shouldSelfValidate(const BlockMetadata& block) {
-    auto info = block.misc_info;
-    return info.smc_hits >= g_config.smc_threshold && (u32)(smcClockMs() - info.last_smc_ms) <= g_config.smc_window_ms;
-}
-
-void Recompiler::addSmcHit(BlockMetadata& block) {
-    const u32 now_ms = smcClockMs();
-    auto info = block.misc_info;
-    if (info.smc_hits == 0 || (u32)(now_ms - info.last_smc_ms) > g_config.smc_window_ms) {
-        info.smc_hits = 1;
-    } else if (info.smc_hits < g_config.smc_threshold) {
-        info.smc_hits++;
-    }
-    info.last_smc_ms = now_ms;
-    block.misc_info = info;
+void Recompiler::addSmcHit(u64 rip) {
+    g_mapper->add_smc_hit(rip & ~0xFFFull);
 }
 
 void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
@@ -4116,15 +4100,17 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
     resetScratch();
 }
 
-int Recompiler::invalidateRange(u64 start, u64 end, InvalidationKind kind) {
+int Recompiler::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages) {
     const bool is_smc = kind != InvalidationKind::Reset;
     const bool keep_self_validating = kind == InvalidationKind::Modify;
-    return code_cache->eraseBlocksInRange(start, end, [&](BlockMetadata* block) {
-        if (keep_self_validating && block->misc_info.self_validating) {
+    return code_cache->eraseBlocksInRange(start, end, [&](BlockMetadata* block, u64 page) {
+        if (keep_self_validating && block->self_validating) {
             // Don't invalidate self-validating blocks
             return false;
         }
-        invalidateBlock(block, is_smc);
+        if (invalidateBlock(block) && is_smc && (smc_pages.empty() || smc_pages.back() != page)) {
+            smc_pages.push_back(page);
+        }
         return true;
     });
 }
@@ -4138,8 +4124,9 @@ void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, I
     u64 min = UINT64_MAX;
     u64 max = 0;
     u64 blocks = 0;
+    std::vector<u64> smc_pages;
     for (ThreadState* state : g_process_globals.states) {
-        blocks += state->recompiler->invalidateRange(start, end, kind);
+        blocks += state->recompiler->invalidateRange(start, end, kind, smc_pages);
 
         u64 cache_start = (u64)state->recompiler->getStartOfCodeCache();
         u64 cache_end = (u64)state->recompiler->getEndOfCodeCache();
@@ -4149,6 +4136,15 @@ void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, I
         if (cache_end > max) {
             max = cache_end;
         }
+    }
+
+    if (kind == InvalidationKind::Reset) {
+        g_mapper->reset_smc_hits(start, end);
+    } else {
+        // Remove duplicate entries across ThreadStates
+        std::sort(smc_pages.begin(), smc_pages.end());
+        smc_pages.erase(std::unique(smc_pages.begin(), smc_pages.end()), smc_pages.end());
+        g_mapper->add_smc_hits(smc_pages);
     }
 
     if (blocks > 0) {
