@@ -380,7 +380,7 @@ struct Recompiler {
 
     void jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true, u64 rip_false);
 
-    void invalidateBlock(BlockMetadata* block, bool is_smc);
+    bool invalidateBlock(BlockMetadata* block);
 
     void linkPublishedBlock(const BlockMetadata* metadata, const PublishInfo& info);
 
@@ -390,11 +390,9 @@ struct Recompiler {
 
     static void patchBlockEntry(u64 host_address);
 
-    static u32 smcClockMs();
+    static bool shouldSelfValidate(u64 start, u64 end);
 
-    static bool shouldSelfValidate(const BlockMetadata& block);
-
-    static void addSmcHit(BlockMetadata& block);
+    static void addSmcHit(u64 rip);
 
     void emitSelfValidation(biscuit::Label* expected_bytes);
 
@@ -404,7 +402,7 @@ struct Recompiler {
 
     static void invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind = InvalidationKind::Reset);
 
-    int invalidateRange(u64 start, u64 end, InvalidationKind kind);
+    int invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages);
 
     bool isSingleStepping() const {
         return g_config.single_step || compile_state.single_step_mode != SingleStepMode::None;
