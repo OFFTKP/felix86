@@ -60,7 +60,6 @@ static void UnimplementedHandler(Recompiler& rec, biscuit::Assembler& as, const 
     }
 
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 #define X(name) HandlerPtr Handlers::ptr_##name = UnimplementedHandler;
@@ -179,7 +178,6 @@ static void JCC(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction
     }
 
     rec.jumpAndLinkConditional(cond, lhs, rhs, address_true, address_false);
-    rec.stopCompiling();
 }
 
 const uint64_t f64_int32_max = 0x41E0000000000000;
@@ -1050,7 +1048,6 @@ FAST_HANDLE(MOV) {
     // So the rest that pass through are just #GP
     if (is_control_or_debug(operands[0]) || is_control_or_debug(operands[1])) {
         EmitGP(as);
-        rec.stopCompiling();
         return;
     }
 
@@ -2458,7 +2455,6 @@ FAST_HANDLE(HLT) {
         as.C_UNDEF();
         as.C_UNDEF();
     }
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(OUTSB) {
@@ -2468,7 +2464,6 @@ FAST_HANDLE(OUTSB) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(OUTSW) {
@@ -2478,7 +2473,6 @@ FAST_HANDLE(OUTSW) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(OUTSD) {
@@ -2488,7 +2482,6 @@ FAST_HANDLE(OUTSD) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(INSB) {
@@ -2498,7 +2491,6 @@ FAST_HANDLE(INSB) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(INSW) {
@@ -2508,7 +2500,6 @@ FAST_HANDLE(INSW) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(INSD) {
@@ -2518,7 +2509,6 @@ FAST_HANDLE(INSD) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(IN) {
@@ -2528,7 +2518,6 @@ FAST_HANDLE(IN) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(OUT) {
@@ -2538,7 +2527,6 @@ FAST_HANDLE(OUT) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(CLI) {
@@ -2548,7 +2536,6 @@ FAST_HANDLE(CLI) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(STI) {
@@ -2558,7 +2545,6 @@ FAST_HANDLE(STI) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(ARPL) {
@@ -2633,82 +2619,66 @@ FAST_HANDLE(LSL) {
 
 FAST_HANDLE(WBINVD) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(INVD) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(CLTS) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(LGDT) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(LIDT) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(LLDT) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(LMSW) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(LTR) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(RDMSR) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(WRMSR) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(RDPMC) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(SWAPGS) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(XSETBV) {
     EmitGP(as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(SYSRET) {
     if (MODE32) {
         EmitUD(rec, as);
-        rec.stopCompiling();
     } else {
         EmitGP(as);
-        rec.stopCompiling();
     }
 }
 
 FAST_HANDLE(FEMMS) {
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(FDISI8087_NOP) {}
@@ -2720,25 +2690,21 @@ FAST_HANDLE(FSETPM287_NOP) {}
 FAST_HANDLE(UD2) {
     WARN_ONCE("UD2 instruction being compiled?");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMCALL) {
     WARN_ONCE("VMCALL instruction being compiled");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMMCALL) {
     WARN_ONCE("VMMCALL instruction being compiled");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(VMFUNC) {
     WARN_ONCE("VMFUNC instruction being compiled");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(CALL) {
@@ -2784,7 +2750,6 @@ FAST_HANDLE(CALL) {
             rec.callPointer(offsetof(ThreadState, felix86_set_segment));
             rec.restoreState();
             rec.backToDispatcher(MODE32, false, true);
-            rec.stopCompiling();
             return;
         }
     }
@@ -2855,7 +2820,6 @@ FAST_HANDLE(CALL) {
         // Don't make the return target jump go to address cache, the CALL points the address cache entry here so it would jump to itself
         rec.jumpAndLink(return_rip, MODE32, false, true);
     }
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(RET) {
@@ -2895,7 +2859,6 @@ FAST_HANDLE(RET) {
         rec.callPointer(offsetof(ThreadState, felix86_set_segment));
         rec.restoreState();
         rec.backToDispatcher(MODE32, false, true);
-        rec.stopCompiling();
         return;
     }
 
@@ -2927,7 +2890,6 @@ FAST_HANDLE(RET) {
     }
 
     rec.backToDispatcher(MODE32, false, inline_lookup);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(IRET) {
@@ -2951,7 +2913,6 @@ FAST_HANDLE(IRET) {
     rec.callPointer(offsetof(ThreadState, felix86_iret));
     rec.restoreState();
     rec.backToDispatcher(MODE32, false, true);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(IRETD) {
@@ -2978,7 +2939,6 @@ FAST_HANDLE(IRETD) {
     rec.callPointer(offsetof(ThreadState, felix86_iret));
     rec.restoreState();
     rec.backToDispatcher(MODE32, false, true);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(IRETQ) {
@@ -3006,7 +2966,6 @@ FAST_HANDLE(IRETQ) {
     rec.callPointer(offsetof(ThreadState, felix86_iret));
     rec.restoreState();
     rec.backToDispatcher(MODE32, false, true);
-    rec.stopCompiling();
 }
 
 static bool pushpop_should_chain(Recompiler& rec) {
@@ -3974,7 +3933,6 @@ FAST_HANDLE(JMP) {
             rec.callPointer(offsetof(ThreadState, felix86_set_segment));
             rec.restoreState();
             rec.backToDispatcher(MODE32, false, true);
-            rec.stopCompiling();
             return;
         }
     }
@@ -3986,7 +3944,6 @@ FAST_HANDLE(JMP) {
         biscuit::GPR ripreg = Allocations::RIP();
         as.MV(ripreg, src);
         rec.backToDispatcher(MODE32);
-        rec.stopCompiling();
         break;
     }
     case ZYDIS_OPERAND_TYPE_IMMEDIATE: {
@@ -4000,7 +3957,6 @@ FAST_HANDLE(JMP) {
             address = (u32)address;
         }
         rec.jumpAndLink(address, MODE32);
-        rec.stopCompiling();
         break;
     }
     default: {
@@ -5844,7 +5800,6 @@ FAST_HANDLE(SYSCALL) {
     if (MODE32) {
         WARN("Syscall instruction compiled during 32-bit mode");
         EmitUD(rec, as);
-        rec.stopCompiling();
         return;
     }
 
@@ -5908,13 +5863,11 @@ FAST_HANDLE(SYSCALL) {
 FAST_HANDLE(SYSENTER) {
     WARN("SYSENTER being compiled?");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(SYSEXIT) {
     WARN("SYSEXIT being compiled?");
     EmitUD(rec, as);
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(MOVZX) {
@@ -11255,11 +11208,7 @@ FAST_HANDLE(PHSUBSW) {
 }
 
 FAST_HANDLE(PCLMULQDQ) {
-    if (!Extensions::Zvbc) {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-        return;
-    }
+    ASSERT(Extensions::Zvbc);
 
     biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
@@ -11290,11 +11239,7 @@ FAST_HANDLE(PCLMULQDQ) {
 }
 
 FAST_HANDLE(CRC32) {
-    if (!Extensions::Zbc) {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-        return;
-    }
+    ASSERT(Extensions::Zbc);
 
     // Read: https://mails.dpdk.org/archives/dev/2024-August/299978.html
     constexpr u64 p = 0x105EC76F1;
@@ -13228,31 +13173,23 @@ FAST_HANDLE(PHMINPOSUW) {
 }
 
 FAST_HANDLE(AESENC) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses AESENC");
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VAESEM_VV(dst, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses AESENC");
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 4);
+    as.VAESEM_VV(dst, src);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(AESENCLAST) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses AESENCLAST");
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VAESEF_VV(dst, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses AESENCLAST");
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 4);
+    as.VAESEF_VV(dst, src);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(AESDEC) {
@@ -13260,63 +13197,51 @@ FAST_HANDLE(AESDEC) {
     // We use VAESDM.VV with a constant that produces all zeroes in `sb`, such that `sb^rkey == rkey`
     // This way, VAESDM.VV becomes an isolated InvMixColumns. We can then apply the first part of the AES round with
     // VAESDF.VV, apply the InvMixColumns with the VAESDM.VV, then AddRoundKey manually.
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses AESDEC");
-        u64 constant = 0x63636363;
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        biscuit::Vec vtemp = rec.scratchVec();
-        biscuit::Vec zeroes = rec.scratchVec();
-        biscuit::GPR temp = rec.scratch();
-        rec.setVectorState(SEW::E32, 4);
-        if (src == dst) {
-            biscuit::Vec temp = rec.scratchVec();
-            as.VMV1R(temp, src);
-            src = temp;
-        }
-        as.VXOR(zeroes, zeroes, zeroes);
-        as.VAESDF_VV(dst, zeroes);
-        as.LI(temp, constant);
-        as.VMV(vtemp, temp);
-        as.VAESDM_VV(vtemp, dst);
-        as.VXOR(dst, vtemp, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses AESDEC");
+    u64 constant = 0x63636363;
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::Vec vtemp = rec.scratchVec();
+    biscuit::Vec zeroes = rec.scratchVec();
+    biscuit::GPR temp = rec.scratch();
+    rec.setVectorState(SEW::E32, 4);
+    if (src == dst) {
+        biscuit::Vec temp = rec.scratchVec();
+        as.VMV1R(temp, src);
+        src = temp;
     }
+    as.VXOR(zeroes, zeroes, zeroes);
+    as.VAESDF_VV(dst, zeroes);
+    as.LI(temp, constant);
+    as.VMV(vtemp, temp);
+    as.VAESDM_VV(vtemp, dst);
+    as.VXOR(dst, vtemp, src);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(AESDECLAST) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses AESDECLAST");
-        biscuit::Vec dst = rec.getVec(&operands[0]);
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        as.VAESDF_VV(dst, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses AESDECLAST");
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 4);
+    as.VAESDF_VV(dst, src);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(AESIMC) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses AESIMC");
-        biscuit::GPR temp = rec.scratch();
-        biscuit::Vec dst = rec.scratchVec();
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        u64 constant = 0x63636363; // see AESDEC
-        as.LI(temp, constant);
-        as.VMV(dst, temp);
-        as.VAESDM_VV(dst, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses AESIMC");
+    biscuit::GPR temp = rec.scratch();
+    biscuit::Vec dst = rec.scratchVec();
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 4);
+    u64 constant = 0x63636363; // see AESDEC
+    as.LI(temp, constant);
+    as.VMV(dst, temp);
+    as.VAESDM_VV(dst, src);
+    rec.setVec(&operands[0], dst);
 }
 
 static std::pair<bool, u8> aes_encode_rcon(u8 x86_imm) {
@@ -15036,7 +14961,6 @@ FAST_HANDLE(INT3) {
     // Unreachable
     as.C_UNDEF();
     as.C_UNDEF();
-    rec.stopCompiling();
 }
 
 FAST_HANDLE(INT1) {
@@ -15184,7 +15108,6 @@ FAST_HANDLE(INVLPG) {
         rec.writebackState();
         as.MV(a0, sp);
         rec.callPointer(offsetof(ThreadState, felix86_exit_dispatcher));
-        rec.stopCompiling();
         break;
     }
     default: {
@@ -15772,95 +15695,75 @@ FAST_HANDLE(VRCPPS) {
 }
 
 FAST_HANDLE(VAESENC) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses VAESENC");
-        biscuit::Vec result = rec.scratchVec();
-        biscuit::Vec src1 = rec.getVec(&operands[1]);
-        biscuit::Vec src2 = rec.getVec(&operands[2]);
-        rec.setVectorState(SEW::E32, 8);
-        as.VMV1R(result, src1);
-        as.VAESEM_VV(result, src2);
-        rec.setVec(&operands[0], result);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses VAESENC");
+    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec src1 = rec.getVec(&operands[1]);
+    biscuit::Vec src2 = rec.getVec(&operands[2]);
+    rec.setVectorState(SEW::E32, 8);
+    as.VMV1R(result, src1);
+    as.VAESEM_VV(result, src2);
+    rec.setVec(&operands[0], result);
 }
 
 FAST_HANDLE(VAESENCLAST) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses VAESENCLAST");
-        biscuit::Vec result = rec.scratchVec();
-        biscuit::Vec src1 = rec.getVec(&operands[1]);
-        biscuit::Vec src2 = rec.getVec(&operands[2]);
-        rec.setVectorState(SEW::E32, 8);
-        as.VMV1R(result, src1);
-        as.VAESEF_VV(result, src2);
-        rec.setVec(&operands[0], result);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses VAESENCLAST");
+    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec src1 = rec.getVec(&operands[1]);
+    biscuit::Vec src2 = rec.getVec(&operands[2]);
+    rec.setVectorState(SEW::E32, 8);
+    as.VMV1R(result, src1);
+    as.VAESEF_VV(result, src2);
+    rec.setVec(&operands[0], result);
 }
 
 FAST_HANDLE(VAESDEC) {
     // See AESDEC
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses VAESDEC");
-        u64 constant = 0x63636363;
-        biscuit::Vec src1 = rec.getVec(&operands[1]);
-        biscuit::Vec src2 = rec.getVec(&operands[2]);
-        biscuit::Vec vtemp = rec.scratchVec();
-        biscuit::Vec zeroes = rec.scratchVec();
-        biscuit::Vec srctemp = rec.scratchVec();
-        biscuit::GPR temp = rec.scratch();
-        rec.setVectorState(SEW::E32, 8);
-        as.VMV1R(srctemp, src1);
-        as.VXOR(zeroes, zeroes, zeroes);
-        as.VAESDF_VV(srctemp, zeroes);
-        as.LI(temp, constant);
-        as.VMV(vtemp, temp);
-        as.VAESDM_VV(vtemp, srctemp);
-        as.VXOR(srctemp, vtemp, src2);
-        rec.setVec(&operands[0], srctemp);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses VAESDEC");
+    u64 constant = 0x63636363;
+    biscuit::Vec src1 = rec.getVec(&operands[1]);
+    biscuit::Vec src2 = rec.getVec(&operands[2]);
+    biscuit::Vec vtemp = rec.scratchVec();
+    biscuit::Vec zeroes = rec.scratchVec();
+    biscuit::Vec srctemp = rec.scratchVec();
+    biscuit::GPR temp = rec.scratch();
+    rec.setVectorState(SEW::E32, 8);
+    as.VMV1R(srctemp, src1);
+    as.VXOR(zeroes, zeroes, zeroes);
+    as.VAESDF_VV(srctemp, zeroes);
+    as.LI(temp, constant);
+    as.VMV(vtemp, temp);
+    as.VAESDM_VV(vtemp, srctemp);
+    as.VXOR(srctemp, vtemp, src2);
+    rec.setVec(&operands[0], srctemp);
 }
 
 FAST_HANDLE(VAESDECLAST) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses VAESDECLAST");
-        biscuit::Vec result = rec.scratchVec();
-        biscuit::Vec src1 = rec.getVec(&operands[1]);
-        biscuit::Vec src2 = rec.getVec(&operands[2]);
-        rec.setVectorState(SEW::E32, 8);
-        as.VMV1R(result, src1);
-        as.VAESDF_VV(result, src2);
-        rec.setVec(&operands[0], result);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses VAESDECLAST");
+    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec src1 = rec.getVec(&operands[1]);
+    biscuit::Vec src2 = rec.getVec(&operands[2]);
+    rec.setVectorState(SEW::E32, 8);
+    as.VMV1R(result, src1);
+    as.VAESDF_VV(result, src2);
+    rec.setVec(&operands[0], result);
 }
 
 FAST_HANDLE(VAESIMC) {
-    if (Extensions::Zvkned) {
-        WARN_ONCE("This program uses VAESIMC");
-        biscuit::GPR temp = rec.scratch();
-        biscuit::Vec dst = rec.scratchVec();
-        biscuit::Vec src = rec.getVec(&operands[1]);
-        rec.setVectorState(SEW::E32, 4);
-        u64 constant = 0x63636363; // see AESDEC
-        as.LI(temp, constant);
-        as.VMV(dst, temp);
-        as.VAESDM_VV(dst, src);
-        rec.setVec(&operands[0], dst);
-    } else {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-    }
+    ASSERT(Extensions::Zvkned);
+    WARN_ONCE("This program uses VAESIMC");
+    biscuit::GPR temp = rec.scratch();
+    biscuit::Vec dst = rec.scratchVec();
+    biscuit::Vec src = rec.getVec(&operands[1]);
+    rec.setVectorState(SEW::E32, 4);
+    u64 constant = 0x63636363; // see AESDEC
+    as.LI(temp, constant);
+    as.VMV(dst, temp);
+    as.VAESDM_VV(dst, src);
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VAESKEYGENASSIST) {
@@ -17649,11 +17552,7 @@ FAST_HANDLE(VPGATHERQQ) {
 }
 
 FAST_HANDLE(VPCLMULQDQ) {
-    if (!Extensions::Zvbc) {
-        EmitUD(rec, as);
-        rec.stopCompiling();
-        return;
-    }
+    ASSERT(Extensions::Zvbc);
 
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
@@ -19635,4 +19534,26 @@ void Handlers::initialize() {
 #undef SIMD
 #undef X87
 #undef AVX
+
+    if (!Extensions::Zbc) {
+        Handlers::ptr_CRC32 = UnimplementedHandler;
+    }
+
+    if (!Extensions::Zvbc) {
+        Handlers::ptr_PCLMULQDQ = UnimplementedHandler;
+        Handlers::ptr_VPCLMULQDQ = UnimplementedHandler;
+    }
+
+    if (!Extensions::Zvkned) {
+        Handlers::ptr_AESENC = UnimplementedHandler;
+        Handlers::ptr_AESENCLAST = UnimplementedHandler;
+        Handlers::ptr_AESDEC = UnimplementedHandler;
+        Handlers::ptr_AESDECLAST = UnimplementedHandler;
+        Handlers::ptr_AESIMC = UnimplementedHandler;
+        Handlers::ptr_VAESENC = UnimplementedHandler;
+        Handlers::ptr_VAESENCLAST = UnimplementedHandler;
+        Handlers::ptr_VAESDEC = UnimplementedHandler;
+        Handlers::ptr_VAESDECLAST = UnimplementedHandler;
+        Handlers::ptr_VAESIMC = UnimplementedHandler;
+    }
 }

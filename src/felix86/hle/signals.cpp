@@ -443,6 +443,12 @@ static size_t get_instruction_index(BlockMetadata& metadata, u64 fault_pc) {
     return instruction_count;
 }
 
+static u8 get_instruction_length(BlockMetadata& metadata, u64 fault_pc) {
+    size_t index = get_instruction_index(metadata, fault_pc);
+    ASSERT(index < metadata.translation_sizes.size());
+    return metadata.translation_sizes[index].x86_instruction_size;
+}
+
 static u64 get_actual_rip(BlockMetadata& metadata, u64 fault_pc) {
     const u64 start_guest_address = metadata.guest_address;
     size_t index = get_instruction_index(metadata, fault_pc);
@@ -1712,6 +1718,7 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
     }
 
     u64 actual_rip;
+    BlockMetadata* current_block = nullptr;
     if (next_instruction == expected_not_mapped || next_instruction == expected_not_read || next_instruction == expected_not_exec) {
         // In these scenarios there's no block, we are at the bad address thunks and we need to get the RIP from the allocated reg
         actual_rip = get_regs(context)[Allocations::RIP().Index()];
@@ -1721,7 +1728,7 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
         // the actual rip is whatever the ripreg holds and points to the next instruction
         actual_rip = get_regs(context)[Allocations::RIP().Index()];
     } else {
-        BlockMetadata* current_block = get_block_metadata(current_state, pc);
+        current_block = get_block_metadata(current_state, pc);
         ASSERT_MSG(current_block, "Failed to get current block during synchronous signal with PC=%lx, RIP=%lx", pc, current_state->ctx.rip);
         actual_rip = get_actual_rip(*current_block, pc);
         zext_dirty_upper_halves(*current_block, pc, context);
@@ -1738,13 +1745,15 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
         info->si_addr = nullptr;
         SIGLOG("Hit INT3 instruction");
         // The stop happens after the INT3 instruction in x86
-        actual_rip += 1;
+        ASSERT(current_block);
+        actual_rip += get_instruction_length(*current_block, pc);
     } else if (next_instruction == expected_int1) {
         sig = SIGTRAP;
         info->si_code = TRAP_BRKPT;
         info->si_addr = nullptr;
         SIGLOG("Hit INT1 instruction");
-        actual_rip += 1;
+        ASSERT(current_block);
+        actual_rip += get_instruction_length(*current_block, pc);
     } else if (next_instruction == expected_ud2) {
         sig = SIGILL;
         info->si_code = ILL_ILLOPN;

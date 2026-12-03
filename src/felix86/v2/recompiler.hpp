@@ -159,8 +159,6 @@ struct SideExit {
 };
 
 struct CompileState {
-    bool compiling{};
-
     BlockState block_state;
 
     ScratchAllocator scratches;
@@ -314,8 +312,6 @@ struct Recompiler {
     biscuit::GPR leaOffset(const ZydisDecodedOperand* operand, i64& offset);
 
     void shadd(biscuit::GPR dst, biscuit::GPR base, biscuit::GPR index, u8 scale);
-
-    void stopCompiling();
 
     void backToDispatcher(bool mode32, bool return_hint = false, bool skip_lookup = false);
 

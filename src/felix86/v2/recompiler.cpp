@@ -120,6 +120,55 @@ static bool always_faults(ZydisMnemonic mnemonic) {
     }
 }
 
+struct BlockEnd {
+    bool jump;
+    bool ret;
+    bool call;
+    bool illegal;
+    bool int3;
+};
+
+static BlockEnd get_block_end(const ZydisDecodedInstruction& instruction, bool mode32) {
+    const ZydisMnemonic mnemonic = instruction.mnemonic;
+    const u64 vector = mnemonic == ZYDIS_MNEMONIC_INT ? instruction.raw.imm[0].value.u : 0;
+    BlockEnd end;
+    end.jump = instruction.meta.branch_type != ZYDIS_BRANCH_TYPE_NONE;
+    end.ret =
+        mnemonic == ZYDIS_MNEMONIC_RET || mnemonic == ZYDIS_MNEMONIC_IRET || mnemonic == ZYDIS_MNEMONIC_IRETD || mnemonic == ZYDIS_MNEMONIC_IRETQ;
+    end.call = mnemonic == ZYDIS_MNEMONIC_CALL;
+    end.int3 = mnemonic == ZYDIS_MNEMONIC_INT3 || (mnemonic == ZYDIS_MNEMONIC_INT && vector == 3);
+    end.illegal = always_faults(mnemonic) || !Handlers::isImplemented(mnemonic) || is_mov_control_or_debug(instruction) ||
+                  (mnemonic == ZYDIS_MNEMONIC_SYSCALL && mode32) || mnemonic == ZYDIS_MNEMONIC_INT1 ||
+                  (mnemonic == ZYDIS_MNEMONIC_INT && vector != 3 && vector != 0x80);
+    return end;
+}
+
+static u64 invlpg_data_size(const ZydisDecodedInstruction& instruction, const ZydisDecodedOperand* operands, u64 rip) {
+    if (instruction.mnemonic != ZYDIS_MNEMONIC_INVLPG) {
+        return 0;
+    }
+
+    ASSERT(operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY);
+    if (operands[0].mem.base == ZYDIS_REGISTER_RAX) {
+        // Super hack! After invlpg [rax] comes a string which the recompiler skips and we also need to skip here.
+        const char* string = (const char*)(rip + instruction.length);
+        size_t size = strlen(string);
+        ASSERT(size > 0);
+        return size + 1; // don't forget null terminator
+    } else if (operands[0].mem.base == ZYDIS_REGISTER_RCX) {
+        // Super hack! After invlpg [rcx] comes an address and a string which the recompiler skips and we also need to skip here.
+        const char* signature = (const char*)(rip + instruction.length + 8);
+        size_t signature_size = strlen(signature);
+        const char* name = (const char*)(rip + instruction.length + 8 + signature_size + 1);
+        size_t name_size = strlen(name);
+        ASSERT(signature_size > 0);
+        ASSERT(name_size > 0);
+        return 8 + signature_size + 1 + name_size + 1; // don't forget null terminator
+    }
+
+    return 0;
+}
+
 static bool is_stack_operand(const ZydisDecodedOperand& operand) {
     return operand.type == ZYDIS_OPERAND_TYPE_MEMORY && (operand.mem.base == ZYDIS_REGISTER_RSP || operand.mem.base == ZYDIS_REGISTER_ESP);
 }
@@ -534,7 +583,6 @@ void Recompiler::loadRoundingMode(bool sse) {
 SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_end) {
     const u64 start_rip = rip;
     const bool is_single_step = isSingleStepping();
-    compile_state.compiling = true;
     compile_state.link_sites.clear();
     compile_state.block_start_rip = start_rip;
 
@@ -620,7 +668,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         emitSelfValidation(&expected_bytes);
     }
 
-    while (compile_state.compiling) {
+    while (compile_state.instruction_index < compile_state.instructions.size()) {
         auto& [instruction, operands] = compile_state.instructions[compile_state.instruction_index];
 
         const bool implemented = Handlers::isImplemented(instruction.mnemonic);
@@ -642,6 +690,8 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 
         if (checkIfBreakpoint(rip)) {
             emitBreakpoint(rip, start_pc, instruction.length);
+            ASSERT_MSG(compile_state.instruction_index + 1 == compile_state.instructions.size(),
+                       "Block at %lx stopped before the end of its scanned instructions", start_rip);
             break;
         }
 
@@ -719,13 +769,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         compile_state.block_state.dirty_upper_gprs &= ~compile_state.full_gpr_writes[compile_state.instruction_index];
         compileInstruction(instruction, operands, rip);
 
-        rip += instruction.length;
-
-        if (is_single_step && compile_state.compiling) {
-            flushBlockState(rip);
-            backToDispatcher(compile_state.mode32);
-            stopCompiling();
-        }
+        rip += instruction.length + invlpg_data_size(instruction, operands, rip);
 
         u64 end_pc = (u64)as.GetCursorPointer();
         u64 size = end_pc - start_pc;
@@ -745,14 +789,12 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             compile_state.instruction_index += 1;
             compile_state.skip_next = false;
         }
-
-        if (compile_state.instruction_index == compile_state.instructions.size()) {
-            break;
-        }
     }
 
     if (compile_state.block_big) {
-        VERBOSE("Block at %lx exceeded max instruction count", start_rip);
+        if (!is_single_step) {
+            VERBOSE("Block at %lx exceeded max instruction count", start_rip);
+        }
         flushBlockState(rip);
         jumpAndLink(rip, compile_state.mode32);
     }
@@ -1654,7 +1696,6 @@ void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
     callPointer(offsetof(ThreadState, felix86_raise_hardware_breakpoint));
     restoreState();
     backToDispatcher(compile_state.mode32, false, true);
-    stopCompiling();
 
     u64 size = (u64)as.GetCursorPointer() - start_pc;
     ASSERT(size < 1 << 12);
@@ -2232,12 +2273,6 @@ biscuit::GPR Recompiler::lea(const ZydisDecodedOperand* operand, bool use_temp, 
     return address;
 }
 
-void Recompiler::stopCompiling() {
-    // TODO: the stopCompiling should happen when we run out of instructions that were added on scanAhead
-    ASSERT(compile_state.compiling);
-    compile_state.compiling = false;
-}
-
 void Recompiler::writebackState() {
     const ScratchAllocator saved_scratches = compile_state.scratches;
     v0Modified();
@@ -2294,7 +2329,7 @@ int Recompiler::dispatcherHandlerOffset(bool mode32, bool skip_lookup) {
 void Recompiler::backToDispatcher(bool mode32, bool return_hint, bool skip_lookup) {
     OptimizationGuard guard(as, optimization_guard_counter);
     const bool is_single_step = compile_state.single_step_mode != SingleStepMode::None;
-    if (compile_state.compiling && is_single_step) {
+    if (is_single_step) {
         as.SD(x0, 0, x0);
         as.SLTIU(x0, x0, FELIX86_HINT_TF);
         // Unreachable
@@ -2363,11 +2398,12 @@ u32 Recompiler::scanLandingBlock(ThreadState* state, u64 initial_rip, u64 rip_ah
                 return 0u;
             }
         }
-        bool is_jump = instruction_ahead.meta.branch_type != ZYDIS_BRANCH_TYPE_NONE;
-        bool is_ret = mnemonic == ZYDIS_MNEMONIC_RET || mnemonic == ZYDIS_MNEMONIC_IRETD || mnemonic == ZYDIS_MNEMONIC_IRETQ;
-        bool is_call = mnemonic == ZYDIS_MNEMONIC_CALL;
-        bool is_illegal = always_faults(mnemonic) || !Handlers::isImplemented(mnemonic) || is_mov_control_or_debug(instruction_ahead);
-        bool is_int3 = mnemonic == ZYDIS_MNEMONIC_INT3;
+        const BlockEnd end = get_block_end(instruction_ahead, compile_state.mode32);
+        bool is_jump = end.jump;
+        bool is_ret = end.ret;
+        bool is_call = end.call;
+        bool is_illegal = end.illegal || mnemonic == ZYDIS_MNEMONIC_INVLPG;
+        bool is_int3 = end.int3;
 
         u32 changed = instruction_ahead.cpu_flags->modified | instruction_ahead.cpu_flags->set_0 | instruction_ahead.cpu_flags->set_1 |
                       instruction_ahead.cpu_flags->undefined;
@@ -2488,7 +2524,7 @@ bool Recompiler::scanAhead(u64 rip) {
 
         compile_state.scan_end = rip + instruction.length;
 
-        if (is_single_step) {
+        if (checkIfBreakpoint(rip)) {
             break;
         }
 
@@ -2499,11 +2535,18 @@ bool Recompiler::scanAhead(u64 rip) {
         }
 
         bool too_big = compile_state.instructions.size() > std::min(g_config.max_block_size, (u64)500);
-        bool is_jump = instruction.meta.branch_type != ZYDIS_BRANCH_TYPE_NONE;
-        bool is_ret = mnemonic == ZYDIS_MNEMONIC_RET || mnemonic == ZYDIS_MNEMONIC_IRETD || mnemonic == ZYDIS_MNEMONIC_IRETQ;
-        bool is_call = mnemonic == ZYDIS_MNEMONIC_CALL;
-        bool is_illegal = always_faults(mnemonic) || !Handlers::isImplemented(mnemonic) || is_mov_control_or_debug(instruction);
-        bool is_int3 = mnemonic == ZYDIS_MNEMONIC_INT3;
+        const BlockEnd end = get_block_end(instruction, compile_state.mode32);
+        bool is_jump = end.jump;
+        bool is_ret = end.ret;
+        bool is_call = end.call;
+        bool is_illegal = end.illegal;
+        bool is_int3 = end.int3;
+        bool is_guest_exit = mnemonic == ZYDIS_MNEMONIC_INVLPG && operands[0].mem.base == ZYDIS_REGISTER_RDX;
+
+        if (is_single_step) {
+            compile_state.block_big = !(is_jump || is_ret || is_call || is_illegal || is_int3 || is_guest_exit);
+            break;
+        }
 
         if (compile_state.instructions.size() > 1 && rip + instruction.length > lowest_rip_write) {
             IMPORTANT("Inline SMC detected, block at %lx writes to %lx", initial_rip, lowest_rip_write);
@@ -2544,23 +2587,13 @@ bool Recompiler::scanAhead(u64 rip) {
             if (!g_config.paranoid) {
                 scan_entries.push_back({.rip = rip, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
             }
-            ASSERT(operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY);
-            if (operands[0].mem.base == ZYDIS_REGISTER_RAX) {
-                // Super hack! After invlpg [rax] comes a string which the recompiler skips and we also need to skip here.
-                const char* string = (const char*)(rip + instruction.length);
-                size_t size = strlen(string);
-                ASSERT(size > 0);
-                rip += instruction.length + size + 1; // don't forget null terminator
-                continue;
-            } else if (operands[0].mem.base == ZYDIS_REGISTER_RCX) {
-                // Super hack! After invlpg [rcx] comes an address and a string which the recompiler skips and we also need to skip here.
-                const char* signature = (const char*)(rip + instruction.length + 8);
-                size_t signature_size = strlen(signature);
-                const char* name = (const char*)(rip + instruction.length + 8 + signature_size + 1);
-                size_t name_size = strlen(name);
-                ASSERT(signature_size > 0);
-                ASSERT(name_size > 0);
-                rip += instruction.length + 8 + signature_size + 1 + name_size + 1; // don't forget null terminator
+            if (is_guest_exit) {
+                break;
+            }
+
+            const u64 data_size = invlpg_data_size(instruction, operands, rip);
+            if (data_size != 0) {
+                rip += instruction.length + data_size;
                 continue;
             }
         }
@@ -3090,7 +3123,7 @@ void Recompiler::jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscu
     constexpr i64 max_instr_space = 80;
     i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
     // Check if it is branch to self
-    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space) {
+    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space && !isSingleStepping()) {
         biscuit::GPR ripreg = Allocations::RIP();
         as.MV(t5, x0);
         ASSERT(lhs != t5 && rhs != t5);
