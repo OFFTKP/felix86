@@ -2744,6 +2744,42 @@ FAST_HANDLE(VMFUNC) {
 FAST_HANDLE(CALL) {
     rec.pushCalltrace();
 
+    if (operands[0].type == ZYDIS_OPERAND_TYPE_POINTER) {
+        WARN("Far call detected at %lx", rip);
+        const u16 new_cs = operands[0].ptr.segment;
+        if (new_cs != 0x23 && new_cs != 0x33) {
+            EmitGP(as);
+            rec.stopCompiling();
+            return;
+        }
+
+        const bool bit32 = operands[0].size == 32 + 16;
+        const x86_size_e size = bit32 ? X86_SIZE_DWORD : X86_SIZE_WORD;
+        const int slot = bit32 ? 4 : 2;
+        biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, rec.stackWidth());
+        biscuit::GPR ripreg = Allocations::RIP();
+        biscuit::GPR old_cs = rec.scratch();
+        biscuit::GPR return_address = rec.scratch();
+        u64 return_address_offset = (rip - rec.getCurrentRipregValue()) + instruction.length;
+        rec.addi(return_address, ripreg, return_address_offset);
+        as.LHU(old_cs, offsetof(ThreadState, ctx.cs), Allocations::threadStatePointer());
+        as.ADDI(rsp, rsp, -2 * slot);
+        rec.writeMemory(return_address, rsp, 0, size);
+        rec.writeMemory(old_cs, rsp, slot, size);
+        rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
+
+        as.LI(ripreg, operands[0].ptr.offset);
+        rec.writebackState();
+        as.LI(a1, new_cs);
+        as.LI(a2, ZYDIS_REGISTER_CS);
+        as.MV(a0, Allocations::threadStatePointer());
+        rec.callPointer(offsetof(ThreadState, felix86_set_segment));
+        rec.restoreState();
+        rec.backToDispatcher(MODE32, false, true);
+        rec.stopCompiling();
+        return;
+    }
+
     if (operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
         if (operands[0].size == 64 + 16 || operands[0].size == 32 + 16) {
             WARN("Far call detected at %lx", rip);
@@ -3946,6 +3982,27 @@ FAST_HANDLE(MOVD) {
 }
 
 FAST_HANDLE(JMP) {
+    if (operands[0].type == ZYDIS_OPERAND_TYPE_POINTER) {
+        WARN("Far jump detected at %lx", rip);
+        const u16 cs = operands[0].ptr.segment;
+        if (cs != 0x23 && cs != 0x33) {
+            EmitGP(as);
+            rec.stopCompiling();
+            return;
+        }
+
+        as.LI(Allocations::RIP(), operands[0].ptr.offset);
+        rec.writebackState();
+        as.LI(a1, cs);
+        as.LI(a2, ZYDIS_REGISTER_CS);
+        as.MV(a0, Allocations::threadStatePointer());
+        rec.callPointer(offsetof(ThreadState, felix86_set_segment));
+        rec.restoreState();
+        rec.backToDispatcher(MODE32, false, true);
+        rec.stopCompiling();
+        return;
+    }
+
     if (operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY) {
         if (operands[0].size == 64 + 16 || operands[0].size == 32 + 16) {
             WARN("Far jump detected at %lx", rip);
