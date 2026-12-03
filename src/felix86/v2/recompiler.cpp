@@ -4017,17 +4017,6 @@ void Recompiler::setTOP(biscuit::GPR new_top) {
     as.SB(new_top, offsetof(ThreadState, ctx.fpu_top), Allocations::threadStatePointer());
 }
 
-bool Recompiler::invalidateBlock(BlockMetadata* block) {
-    u64 host_address = __atomic_load_n(&block->host_address, __ATOMIC_SEQ_CST);
-    if (host_address == 0) {
-        return false;
-    }
-
-    block->self_validating = false;
-    patchBlockEntry(host_address);
-    return true;
-}
-
 void Recompiler::patchBlockEntry(u64 host_address) {
     u32* address = (u32*)host_address;
     u32 storage;
@@ -4100,21 +4089,6 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
     resetScratch();
 }
 
-int Recompiler::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::vector<u64>& smc_pages) {
-    const bool is_smc = kind != InvalidationKind::Reset;
-    const bool keep_self_validating = kind == InvalidationKind::Modify;
-    return code_cache->eraseBlocksInRange(start, end, [&](BlockMetadata* block, u64 page) {
-        if (keep_self_validating && block->self_validating) {
-            // Don't invalidate self-validating blocks
-            return false;
-        }
-        if (invalidateBlock(block) && is_smc && (smc_pages.empty() || smc_pages.back() != page)) {
-            smc_pages.push_back(page);
-        }
-        return true;
-    });
-}
-
 void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind) {
     // Get all the pages in this range, search all thread states for these pages, invalidate the blocks in those pages
     auto states_guard = g_process_globals.states_lock.lock();
@@ -4126,7 +4100,7 @@ void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, I
     u64 blocks = 0;
     std::vector<u64> smc_pages;
     for (ThreadState* state : g_process_globals.states) {
-        blocks += state->recompiler->invalidateRange(start, end, kind, smc_pages);
+        blocks += state->recompiler->getCodeCache().invalidateRange(start, end, kind, smc_pages);
 
         u64 cache_start = (u64)state->recompiler->getStartOfCodeCache();
         u64 cache_end = (u64)state->recompiler->getEndOfCodeCache();
