@@ -30,7 +30,9 @@ struct PublishInfo {
     void* riscv_code;
     u64 size;
     u64 guest_rip;
-    u64 guest_rip_end;
+    const TranslationSize* translation_sizes;
+    u64 translation_count;
+    const u16* dirty_upper_gprs;
     bool mode32;
     bool self_validating;
 };
@@ -50,15 +52,64 @@ enum class InvalidationKind {
     NoExec,
 };
 
+// This metadata is part of the code cache. This way once a segment is cleared, the block metadata associated with
+// the blocks in that segment go with it. The block slots live in the heap and point to this. When an invalidated block
+// is reached, invalidateAt makes the pointer in its slot null.
 struct BlockMetadata {
-    u64 host_address{};
-    u64 guest_address{};
+    u32 offset;              // offset into the code cache
+    u32 count : 24;          // instruction count
+    u32 self_validating : 1; // whether it's a sv block
+    u32 has_dirty_upper : 1;
+    u32 unused : 6;
+    TaggedAddress guest_address;
     // This gives us a count of x86 instructions per block, the size of each instruction
     // and the size of the risc-v instructions used to translate it
-    std::vector<TranslationSize> translation_sizes{};
-    std::vector<u16> dirty_upper_gprs{};
-    bool self_validating{};
+    TranslationSize translation_sizes[/* count sized */];
+
+    const u16* dirtyUpperGprs() const {
+        return has_dirty_upper ? (const u16*)(translation_sizes + count) : nullptr;
+    }
+
+    u64 firstPage() const {
+        return guest_address.rip() & ~0xFFFull;
+    }
+
+    u64 guestEnd() const {
+        u64 end = guest_address.rip();
+        for (u32 i = 0; i < count; i++) {
+            end += translation_sizes[i].x86_instruction_size;
+        }
+        return end;
+    }
+
+    u64 lastPage() const {
+        return (guestEnd() - 1) & ~0xFFFull;
+    }
+
+    static u64 recordSize(const PublishInfo& info) {
+        return sizeof(BlockMetadata) + info.translation_count * sizeof(TranslationSize) +
+               (info.dirty_upper_gprs ? info.translation_count * sizeof(u16) : 0);
+    }
 };
+static_assert(sizeof(BlockMetadata) == sizeof(u64) * 2);
+
+struct BlockSlot {
+    BlockMetadata* get() const {
+        return __atomic_load_n(&metadata, __ATOMIC_ACQUIRE);
+    }
+
+    void set(BlockMetadata* block) {
+        __atomic_store_n(&metadata, block, __ATOMIC_RELEASE);
+    }
+
+    bool clearIf(BlockMetadata* expected) {
+        return __atomic_compare_exchange_n(&metadata, &expected, nullptr, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
+
+private:
+    BlockMetadata* metadata{};
+};
+static_assert(sizeof(BlockSlot) == sizeof(BlockMetadata*));
 
 struct CodeCachePointers {
     u64 not_mapped{};
@@ -106,17 +157,29 @@ struct CodeCache {
         return pc >= (u64)getBlockArea() && pc < (u64)cursor;
     }
 
-    u8* copyBlock(const PublishInfo& info);
+    u8* getBlockCode(const BlockMetadata* metadata) const {
+        return mapping_start + metadata->offset;
+    }
 
-    BlockMetadata& getBlockMetadata(TaggedAddress address) {
-        return block_metadata[address];
+    BlockSlot& getSlot(TaggedAddress address) {
+        return block_slots[address];
+    }
+
+    BlockMetadata* getPublishedBlock(TaggedAddress address) {
+        return getSlot(address).get();
     }
 
     bool blockExists(TaggedAddress address) {
-        return getBlockMetadata(address).host_address != 0;
+        return getPublishedBlock(address) != nullptr;
     }
 
-    void addBlockToPages(BlockMetadata* block, u64 guest_start, u64 guest_end);
+    BlockMetadata* copyBlock(const PublishInfo& info);
+
+    void addBlockToPages(BlockMetadata* block);
+
+    void removeBlockFromPages(BlockMetadata* block);
+
+    void setPublishedBlock(TaggedAddress address, BlockMetadata* block);
 
     void addHostPcLookup(u64 last_host_byte, BlockMetadata* block) {
         host_pc_map[last_host_byte] = block;
@@ -131,9 +194,23 @@ struct CodeCache {
         auto upper = page_map.upper_bound(end - 1);
 
         int blocks = 0;
+        std::vector<BlockMetadata*> blocks_outside_range;
         for (auto it = lower; it != upper; it++) {
             const u64 page = it->first;
-            blocks += std::erase_if(it->second, [&](BlockMetadata* block) { return should_erase(block, page); });
+            blocks += std::erase_if(it->second, [&](BlockMetadata* block) {
+                if (!should_erase(block, page)) {
+                    return false;
+                }
+                // If the block spans more pages than the invalidated range, we need to
+                // erase it from those pages as well
+                if (block->firstPage() < start || block->lastPage() > end - 1) {
+                    blocks_outside_range.push_back(block);
+                }
+                return true;
+            });
+        }
+        for (BlockMetadata* block : blocks_outside_range) {
+            removeBlockFromPagesLocked(block);
         }
         return blocks;
     }
@@ -149,14 +226,19 @@ private:
 
     bool grow();
 
+    BlockMetadata* writeBlock(u8* code, u64 code_size, u8* record, const PublishInfo& info);
+
+    void removeBlockFromPagesLocked(BlockMetadata* block);
+
     u8* mapping_start{};
     void* reservation_base{};
     u64 reservation_size{};
     u64 size_index = 0;
     u8* cursor{};
+    u8* record_cursor{};
     CodeCachePointers pointers{};
 
-    std::unordered_map<TaggedAddress, BlockMetadata> block_metadata{};
+    std::unordered_map<TaggedAddress, BlockSlot> block_slots{};
 
     Semaphore page_map_lock;
     std::map<u64, std::vector<BlockMetadata*>> page_map{};

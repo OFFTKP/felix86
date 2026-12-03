@@ -430,9 +430,9 @@ static BlockMetadata* get_block_metadata(ThreadState* state, u64 host_pc) {
     return state->recompiler->getCodeCache().getBlockByHostPc(host_pc);
 }
 
-static size_t get_instruction_index(BlockMetadata& metadata, u64 fault_pc) {
-    u64 host_address = metadata.host_address;
-    size_t instruction_count = metadata.translation_sizes.size();
+static size_t get_instruction_index(ThreadState* state, BlockMetadata& metadata, u64 fault_pc) {
+    u64 host_address = (u64)state->recompiler->getCodeCache().getBlockCode(&metadata);
+    size_t instruction_count = metadata.count;
     for (size_t i = 0; i < instruction_count; i++) {
         u64 host_address_end = host_address + metadata.translation_sizes[i].riscv_instructions_size;
         if (fault_pc >= host_address && fault_pc < host_address_end) {
@@ -443,17 +443,18 @@ static size_t get_instruction_index(BlockMetadata& metadata, u64 fault_pc) {
     return instruction_count;
 }
 
-static u8 get_instruction_length(BlockMetadata& metadata, u64 fault_pc) {
-    size_t index = get_instruction_index(metadata, fault_pc);
-    ASSERT(index < metadata.translation_sizes.size());
+static u8 get_instruction_length(ThreadState* state, BlockMetadata& metadata, u64 fault_pc) {
+    size_t index = get_instruction_index(state, metadata, fault_pc);
+    ASSERT(index < metadata.count);
     return metadata.translation_sizes[index].x86_instruction_size;
 }
 
-static u64 get_actual_rip(BlockMetadata& metadata, u64 fault_pc) {
-    const u64 start_guest_address = metadata.guest_address;
-    size_t index = get_instruction_index(metadata, fault_pc);
-    if (index == metadata.translation_sizes.size()) {
-        ERROR("Couldn't find RIP for block of RIP %lx and PC: %lx and fault PC: %lx", start_guest_address, metadata.host_address, fault_pc);
+static u64 get_actual_rip(ThreadState* state, BlockMetadata& metadata, u64 fault_pc) {
+    const u64 start_guest_address = metadata.guest_address.rip();
+    size_t index = get_instruction_index(state, metadata, fault_pc);
+    if (index == metadata.count) {
+        ERROR("Couldn't find RIP for block of RIP %lx and PC: %lx and fault PC: %lx", start_guest_address,
+              (u64)state->recompiler->getCodeCache().getBlockCode(&metadata), fault_pc);
         return 0;
     }
 
@@ -468,14 +469,19 @@ static u64 get_actual_rip(BlockMetadata& metadata, u64 fault_pc) {
 #define REG_PC 0 // risc-v stores it in gpr 0
 #endif
 
-static void zext_dirty_upper_halves(BlockMetadata& metadata, u64 fault_pc, void* ctx) {
-    size_t index = get_instruction_index(metadata, fault_pc);
-    if (index >= metadata.dirty_upper_gprs.size()) {
+static void zext_dirty_upper_halves(ThreadState* state, BlockMetadata& metadata, u64 fault_pc, void* ctx) {
+    const u16* dirty_upper_gprs = metadata.dirtyUpperGprs();
+    if (!dirty_upper_gprs) {
+        return;
+    }
+
+    size_t index = get_instruction_index(state, metadata, fault_pc);
+    if (index >= metadata.count) {
         return;
     }
 
     for (int i = 0; i < 16; i++) {
-        if (metadata.dirty_upper_gprs[index] & (1 << i)) {
+        if (dirty_upper_gprs[index] & (1 << i)) {
             u64& reg = get_regs(ctx)[Allocations::allocatedGPR((x86_ref_e)(X86_REF_RAX + i)).Index()];
             reg = (u32)reg;
         }
@@ -1543,9 +1549,14 @@ static bool handle_wild_sigsegv(ThreadState* current_state, siginfo_t* info, uco
             WARN("Jump to bad address: %lx", pc);
             WARN("RIP: %lx", current_state->ctx.rip);
             TaggedAddress address = TaggedAddress::make(current_state->ctx.rip, current_state->ctx.Mode32());
-            BlockMetadata& meta = current_state->recompiler->getBlockMetadata(address);
+            BlockMetadata* meta = current_state->recompiler->getCodeCache().getPublishedBlock(address);
             AddressCacheEntry& entry = current_state->getAddressCacheEntry(current_state->ctx.rip);
-            WARN("BlockMetadata: [%lx, %lx], address_cache: [%lx, %lx]", meta.guest_address, meta.host_address, entry.guest.raw, entry.host);
+            if (meta) {
+                u64 host_address = (u64)current_state->recompiler->getCodeCache().getBlockCode(meta);
+                WARN("BlockMetadata: [%lx, %lx], address_cache: [%lx, %lx]", current_state->ctx.rip, host_address, entry.guest.raw, entry.host);
+            } else {
+                WARN("BlockMetadata: none for %lx, address_cache: [%lx, %lx]", current_state->ctx.rip, entry.guest.raw, entry.host);
+            }
         }
 
         felix86_coredump();
@@ -1568,7 +1579,7 @@ static bool handle_wild_sigsegv(ThreadState* current_state, siginfo_t* info, uco
             if (in_jit_code) {
                 auto current_block = get_block_metadata(current_state, pc);
                 if (current_block) {
-                    u64 actual_rip = get_actual_rip(*current_block, pc);
+                    u64 actual_rip = get_actual_rip(current_state, *current_block, pc);
                     print_address(actual_rip);
                 } else {
 #ifdef __riscv
@@ -1635,7 +1646,7 @@ static bool handle_wild_sigabrt(ThreadState* current_state, siginfo_t* info, uco
             if (in_jit_code) {
                 auto current_block = get_block_metadata(current_state, pc);
                 if (current_block) {
-                    u64 actual_rip = get_actual_rip(*current_block, pc);
+                    u64 actual_rip = get_actual_rip(current_state, *current_block, pc);
                     print_address(actual_rip);
                 } else {
 #ifdef __riscv
@@ -1730,8 +1741,8 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
     } else {
         current_block = get_block_metadata(current_state, pc);
         ASSERT_MSG(current_block, "Failed to get current block during synchronous signal with PC=%lx, RIP=%lx", pc, current_state->ctx.rip);
-        actual_rip = get_actual_rip(*current_block, pc);
-        zext_dirty_upper_halves(*current_block, pc, context);
+        actual_rip = get_actual_rip(current_state, *current_block, pc);
+        zext_dirty_upper_halves(current_state, *current_block, pc, context);
     }
 
     int sig;
@@ -1746,14 +1757,14 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
         SIGLOG("Hit INT3 instruction");
         // The stop happens after the INT3 instruction in x86
         ASSERT(current_block);
-        actual_rip += get_instruction_length(*current_block, pc);
+        actual_rip += get_instruction_length(current_state, *current_block, pc);
     } else if (next_instruction == expected_int1) {
         sig = SIGTRAP;
         info->si_code = TRAP_BRKPT;
         info->si_addr = nullptr;
         SIGLOG("Hit INT1 instruction");
         ASSERT(current_block);
-        actual_rip += get_instruction_length(*current_block, pc);
+        actual_rip += get_instruction_length(current_state, *current_block, pc);
     } else if (next_instruction == expected_ud2) {
         sig = SIGILL;
         info->si_code = ILL_ILLOPN;
@@ -1891,9 +1902,9 @@ static void signal_handler(int sig, siginfo_t* info, void* ctx) {
         if (state->recompiler->isInJitCode(pc)) {
             BlockMetadata* current_block = get_block_metadata(state, pc);
             ASSERT_MSG(current_block, "Failed to get current block during synchronous signal with PC=%lx, RIP=%lx", pc, state->ctx.rip);
-            u64 actual_rip = get_actual_rip(*current_block, pc);
-            zext_dirty_upper_halves(*current_block, pc, ctx);
-            VERBOSE("Synchronous signal block: %lx, actual rip: %lx", current_block->guest_address, actual_rip);
+            u64 actual_rip = get_actual_rip(state, *current_block, pc);
+            zext_dirty_upper_halves(state, *current_block, pc, ctx);
+            VERBOSE("Synchronous signal block: %lx, actual rip: %lx", current_block->guest_address.rip(), actual_rip);
             return prepare_synchronous_signal(state, sig, info, ctx, actual_rip);
         } else {
             AddressCacheEntry entry = state->getAddressCacheEntry(state->ctx.rip);

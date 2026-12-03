@@ -62,6 +62,7 @@ CodeCache::CodeCache() {
     mapping_start = first_chunk;
     pointers.start_of_code_cache = (u64)getBlockArea();
     cursor = getBlockArea();
+    record_cursor = getMappedEnd();
 
     int result = madvise(address, total_size, MADV_HUGEPAGE);
     if (result != 0) {
@@ -113,46 +114,89 @@ bool CodeCache::grow() {
     }
 
     madvise(address, size_difference, MADV_HUGEPAGE);
+    cursor = past_end;
+    record_cursor = getMappedEnd();
     return true;
 }
 
-u8* CodeCache::copyBlock(const PublishInfo& info) {
+BlockMetadata* CodeCache::writeBlock(u8* code, u64 code_size, u8* record, const PublishInfo& info) {
+    ASSERT(code_size >= info.size);
+    memcpy(code, info.riscv_code, info.size);
+    memset(code + info.size, 0, code_size - info.size);
+    BlockMetadata* metadata = (BlockMetadata*)record;
+    metadata->offset = code - mapping_start;
+    metadata->count = info.translation_count;
+    metadata->guest_address = TaggedAddress::make(info.guest_rip, info.mode32);
+    metadata->self_validating = info.self_validating;
+    metadata->has_dirty_upper = info.dirty_upper_gprs != nullptr;
+    metadata->unused = 0;
+    std::copy(info.translation_sizes, info.translation_sizes + info.translation_count, metadata->translation_sizes);
+    if (info.dirty_upper_gprs) {
+        std::copy(info.dirty_upper_gprs, info.dirty_upper_gprs + info.translation_count,
+                  (u16*)(metadata->translation_sizes + info.translation_count));
+    }
+    ASSERT(metadata->guestEnd() > info.guest_rip);
+    return metadata;
+}
+
+BlockMetadata* CodeCache::copyBlock(const PublishInfo& info) {
     u64 code_size = (info.size + block_code_alignment - 1) & ~(block_code_alignment - 1);
-    while (cursor + code_size > getMappedEnd()) {
+    u64 metadata_size = BlockMetadata::recordSize(info);
+    metadata_size = (metadata_size + alignof(BlockMetadata) - 1) & ~(alignof(BlockMetadata) - 1);
+    while (code_size + metadata_size > (u64)(record_cursor - cursor)) {
         if (!grow()) {
             return nullptr;
         }
     }
 
     u8* code = cursor;
-    memcpy(code, info.riscv_code, info.size);
-    memset(code + info.size, 0, code_size - info.size);
+    record_cursor -= metadata_size;
+    BlockMetadata* metadata = writeBlock(code, code_size, record_cursor, info);
     cursor += code_size;
-    return code;
+    return metadata;
 }
 
-void CodeCache::addBlockToPages(BlockMetadata* block, u64 guest_start, u64 guest_end) {
+void CodeCache::addBlockToPages(BlockMetadata* block) {
     auto guard = page_map_lock.lock();
-    u64 start_masked = guest_start & ~0xFFFull;
-    u64 end_masked = (guest_end - 1) & ~0xFFFull;
-    for (u64 page = start_masked; page <= end_masked; page += 0x1000) {
-        std::vector<BlockMetadata*>& blocks_in_page = page_map[page];
-        if (std::find(blocks_in_page.begin(), blocks_in_page.end(), block) == blocks_in_page.end()) {
-            blocks_in_page.push_back(block);
+    const u64 last_page = block->lastPage();
+    for (u64 page = block->firstPage(); page <= last_page; page += 0x1000) {
+        page_map[page].push_back(block);
+    }
+}
+
+void CodeCache::removeBlockFromPages(BlockMetadata* block) {
+    auto guard = page_map_lock.lock();
+    removeBlockFromPagesLocked(block);
+}
+
+void CodeCache::removeBlockFromPagesLocked(BlockMetadata* block) {
+    const u64 last_page = block->lastPage();
+    for (u64 page = block->firstPage(); page <= last_page; page += 0x1000) {
+        auto it = page_map.find(page);
+        if (it != page_map.end()) {
+            std::erase(it->second, block);
         }
     }
 }
 
+void CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block) {
+    getSlot(address).set(block);
+}
+
 BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {
     auto it = host_pc_map.lower_bound(host_pc);
-    ASSERT(it != host_pc_map.end());
-    BlockMetadata* block = it->second;
-    u64 address_end = block->host_address;
-    for (auto& sizes : block->translation_sizes) {
-        address_end += sizes.riscv_instructions_size;
+    if (it == host_pc_map.end()) {
+        WARN("PC: %lx not inside any block?", host_pc);
+        return nullptr;
     }
-    if (!(host_pc >= block->host_address && host_pc < address_end)) {
-        WARN("PC: %lx not inside range %lx-%lx?", host_pc, block->host_address, address_end);
+    BlockMetadata* block = it->second;
+    u64 address_start = (u64)getBlockCode(block);
+    u64 address_end = address_start;
+    for (u32 i = 0; i < block->count; i++) {
+        address_end += block->translation_sizes[i].riscv_instructions_size;
+    }
+    if (!(host_pc >= address_start && host_pc < address_end)) {
+        WARN("PC: %lx not inside range %lx-%lx?", host_pc, address_start, address_end);
         return nullptr;
     }
     return block;
@@ -174,20 +218,18 @@ int CodeCache::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::v
 }
 
 bool CodeCache::invalidateBlock(BlockMetadata* block) {
-    u64 host_address = __atomic_load_n(&block->host_address, __ATOMIC_SEQ_CST);
-    if (host_address == 0) {
-        return false;
-    }
-
-    block->self_validating = false;
-    Recompiler::patchBlockEntry(host_address);
-    return true;
+    return Recompiler::patchBlockEntry((u64)getBlockCode(block));
 }
 
 void CodeCache::clear() {
-    auto guard = page_map_lock.lock();
-    block_metadata.clear();
+    {
+        auto guard = page_map_lock.lock();
+        page_map.clear();
+    }
+
+    block_slots.clear();
+
     host_pc_map.clear();
-    page_map.clear();
     cursor = getBlockArea();
+    record_cursor = getMappedEnd();
 }
