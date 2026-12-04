@@ -376,7 +376,11 @@ struct Recompiler {
         return pointer >= (const u8*)staging_buffer && pointer < (const u8*)staging_buffer + staging_buffer_size;
     }
 
-    static void patchBlockEntry(u64 host_address);
+    static u32 patchedBlockEntryWord();
+
+    static bool patchBlockEntry(u64 host_address);
+
+    static bool isBlockEntryPatched(u64 host_address);
 
     static bool shouldSelfValidate(u64 start, u64 end);
 
@@ -508,8 +512,8 @@ struct Recompiler {
         compile_state.lock_handled = true;
     }
 
-    BlockMetadata& getBlockMetadata(TaggedAddress address) {
-        return code_cache->getBlockMetadata(address);
+    BlockSlot& getSlot(TaggedAddress address) {
+        return code_cache->getSlot(address);
     }
 
     bool blockExists(TaggedAddress address) {
@@ -561,12 +565,13 @@ struct Recompiler {
 
         bool mode32 = state->ctx.Mode32();
         TaggedAddress address = TaggedAddress::make(rip, mode32);
-        BlockMetadata& meta = getBlockMetadata(address);
-        if (meta.host_address != 0) {
+        BlockMetadata* published = getSlot(address).get();
+        if (published) {
+            u64 host_address = (u64)code_cache->getBlockCode(published);
             AddressCacheEntry& entry = state->getAddressCacheEntry(rip);
             entry.guest = address;
-            entry.host = meta.host_address;
-            return meta.host_address;
+            entry.host = host_address;
+            return host_address;
         }
 
         return compile(state, rip);

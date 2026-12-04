@@ -268,22 +268,34 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
     u64 rip = state->ctx.rip;
     bool mode32 = state->ctx.Mode32();
     TaggedAddress address = TaggedAddress::make(rip, mode32);
-    BlockMetadata& metadata = state->recompiler->getBlockMetadata(address);
-    if (metadata.host_address == (u64)invalid_block) {
+    Recompiler* recompiler = state->recompiler;
+    BlockSlot& slot = recompiler->getSlot(address);
+    BlockMetadata* metadata = slot.get();
+    if (metadata && recompiler->code_cache->getBlockCode(metadata) == invalid_block) {
         ASSERT(invalid_block);
-        if (metadata.self_validating) {
-            if (g_config.print_invalidations) {
-                WARN("Self-validation failed for block at %lx", rip);
+        // In a shared code cache scenario a new block could've been compiled, so only clear it
+        // if it's still the same pointer. And the pointer can't be reused until we enter a QS
+        // so this CAS is enough
+        bool cleared = slot.clearIf(metadata);
+        if (cleared && metadata->self_validating) {
+            // If it's not already patched, then invalid_block is a self-validating block
+            // that jumped here because the bytes mismatched. In other cases, the self-validating
+            // block was invalidated via e.g. munmap or mprotect, and we don't want to count an SMC hit
+            // for those here, as it was already handled in invalidateRangesGlobal
+            bool already_patched = isBlockEntryPatched((u64)invalid_block);
+            if (!already_patched) {
+                if (g_config.print_invalidations) {
+                    WARN("Self-validation failed for block at %lx", rip);
+                }
+                // TODO: This makes the start of the self-validating block get a hit at its start page, and if
+                // the block crosses guest pages this may not be the page the SMC actually happened.
+                // This isn't a correctness issue but a bad SMC hit
+                addSmcHit(rip);
+                patchBlockEntry((u64)invalid_block);
+                flush_icache((u64)invalid_block, (u64)invalid_block + 4);
+                recompiler->code_cache->removeBlockFromPages(metadata);
             }
-            metadata.self_validating = false;
-            // TODO: This makes the start of the self-validating block get a hit at its start page, and if
-            // the block crosses guest pages this may not be the page the SMC actually happened.
-            // This isn't a correctness issue but a bad SMC hit
-            addSmcHit(rip);
-            patchBlockEntry((u64)invalid_block);
-            flush_icache((u64)invalid_block, (u64)invalid_block + 4);
         }
-        metadata.host_address = 0;
         AddressCacheEntry& entry = state->getAddressCacheEntry(rip);
         entry.guest = TaggedAddress::invalid(rip);
         entry.host = -1ull;
@@ -291,7 +303,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
 
     if (linked_block) {
         // This was jumped to by a link. We need to unlink the caller so it doesn't jump here again.
-        ASSERT_MSG(state->recompiler->isInJitCode((u64)linked_block - sizeof(u32)), "Link from %p is not in the code cache", linked_block);
+        ASSERT_MSG(recompiler->isInJitCode((u64)linked_block - sizeof(u32)), "Link from %p is not in the code cache", linked_block);
 
         u32 auipc, addi;
         {
@@ -309,7 +321,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
         bool linked_by_jump = ((previous_opcode == 0x6f || previous_opcode == 0x67) && previous_rd == t5.Index()) || previous_instruction == addi;
         // The second argument (which we got from t5) is going to be one instruction before the link point
         // To confirm this, we can check that it truly is an AUIPC(t5, 0):
-        bool linked_after_auipc = state->recompiler->isInJitCode((u64)linked_block) && *(u32*)linked_block == auipc;
+        bool linked_after_auipc = recompiler->isInJitCode((u64)linked_block) && *(u32*)linked_block == auipc;
         ASSERT_MSG(linked_by_jump != linked_after_auipc, "Bad link at %p", linked_block);
 
         // In RSB CALL we use AUIPC, as JAL link register is taken by x1, in other cases we use JAL or AUIPC+ADDI so t5
@@ -323,15 +335,15 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
         u32 link_instruction = *(u32*)(link_location + sizeof(u32));
         bool return_hint = ((link_instruction >> 7) & 0x1f) == ra.Index();
         // Don't make the jump go to address cache, if this is a CALL return target the entry points here so it would jump to itself
-        Recompiler& rec = *state->recompiler;
-        rec.compile_state.single_step_mode = state->single_step_mode;
-        if (rec.isSingleStepping()) {
+        recompiler->compile_state.single_step_mode = state->single_step_mode;
+        BlockMetadata* target_block = recompiler->code_cache->getPublishedBlock(address);
+        if (recompiler->isSingleStepping()) {
             writeDispatcherExit(link_location, mode32, return_hint, true);
-        } else if (rec.blockExists(address)) {
-            writeDirectLink(link_location, rec.getBlockMetadata(address).host_address, return_hint);
+        } else if (target_block) {
+            writeDirectLink(link_location, (u64)recompiler->code_cache->getBlockCode(target_block), return_hint);
         } else {
             writeDispatcherExit(link_location, mode32, return_hint, true);
-            rec.addPendingLink(link_location, address, return_hint);
+            recompiler->addPendingLink(link_location, address, return_hint);
         }
         flush_icache((u64)link_location, (u64)link_location + 4096);
     } else {
@@ -458,9 +470,11 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
         compile_state.single_step_mode = SingleStepMode::None;
     }
 
-    const u64 block_host_address = published->host_address;
+    const u64 block_host_address = (u64)code_cache->getBlockCode(published);
     const u64 host_address_end = block_host_address + info.size;
     code_cache->addHostPcLookup(host_address_end - 1, published);
+
+    code_cache->setPublishedBlock(address, published);
 
     AddressCacheEntry& entry = state->getAddressCacheEntry(start_rip);
     entry.host = block_host_address;
@@ -470,8 +484,8 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
     expirePendingLinks(address);
 
     if (g_config.gdb) {
-        const std::vector<TranslationSize>& translation_sizes = published->translation_sizes;
-        size_t inst_count = translation_sizes.size();
+        const TranslationSize* translation_sizes = published->translation_sizes;
+        size_t inst_count = published->count;
         while (inst_count > 0 && translation_sizes[inst_count - 1].x86_instruction_size == 0) {
             inst_count--;
         }
@@ -534,38 +548,37 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
     info.riscv_code = (void*)getBlockStart();
     info.size = (u64)as.GetCursorPointer() - getBlockStart();
     info.guest_rip = compile_state.block_start_rip;
-    info.guest_rip_end = compile_state.scan_end;
     info.mode32 = compile_state.mode32;
     info.self_validating = compile_state.self_validating;
+    info.translation_sizes = compile_state.translation_sizes.data();
+    info.translation_count = compile_state.translation_sizes.size();
+    if (compile_state.dirty_upper_gprs.empty()) {
+        info.dirty_upper_gprs = nullptr;
+    } else {
+        compile_state.dirty_upper_gprs.resize(info.translation_count);
+        info.dirty_upper_gprs = compile_state.dirty_upper_gprs.data();
+    }
 
     ASSERT(info.size >= 8); // At least 2 instructions, so that our unlinking logic works
     ASSERT((getBlockStart() & (block_code_alignment - 1)) == 0);
 
-    u8* code = code_cache->copyBlock(info);
-    if (!code) {
+    BlockMetadata* published = code_cache->copyBlock(info);
+    if (!published) {
         clearCodeCache(ThreadState::Get());
-        code = code_cache->copyBlock(info);
-        ASSERT(code);
+        published = code_cache->copyBlock(info);
+        ASSERT(published);
     }
-
-    BlockMetadata* published = &getBlockMetadata(TaggedAddress::make(info.guest_rip, info.mode32));
-    published->host_address = (u64)code;
-    published->guest_address = info.guest_rip;
-    published->translation_sizes.assign(compile_state.translation_sizes.begin(), compile_state.translation_sizes.end());
-    published->dirty_upper_gprs.assign(compile_state.dirty_upper_gprs.begin(), compile_state.dirty_upper_gprs.end());
-    published->self_validating = info.self_validating;
-    code_cache->addBlockToPages(published, info.guest_rip, info.guest_rip_end);
+    code_cache->addBlockToPages(published);
 
     if (compile_state.track_smc && g_mapper->check_smc_trackers(info.guest_rip, protect_end - info.guest_rip, compile_state.smc_trackers)) {
-        code_cache->eraseBlocksInRange(info.guest_rip & ~0xFFFull, info.guest_rip_end,
-                                       [published](BlockMetadata* block, u64) { return block == published; });
-        published->host_address = 0;
+        code_cache->removeBlockFromPages(published);
         return nullptr;
     }
 
     linkPublishedBlock(published, info);
 
-    flush_icache((u64)code, (u64)code + info.size);
+    u64 code = (u64)code_cache->getBlockCode(published);
+    flush_icache(code, code + info.size);
 
     return published;
 }
@@ -658,10 +671,6 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     // Also, this means that when a signal returns it will find a compiled block instead of needing to compile a new one
     // TODO: insert safepoints within the block every N instructions, needs to flushx87 too
     insertSafepoint();
-
-    if (track_smc && g_mapper->check_smc_trackers(start_rip, *protect_end - start_rip, compile_state.smc_trackers)) {
-        return SequenceResult::Modified;
-    }
 
     Label expected_bytes;
     if (is_self_validating) {
@@ -2516,6 +2525,7 @@ bool Recompiler::scanAhead(u64 rip) {
 
         if (mnemonic == ZYDIS_MNEMONIC_INVALID) {
             instruction.mnemonic = ZYDIS_MNEMONIC_UD2;
+            instruction.length = 1;
             mnemonic = ZYDIS_MNEMONIC_UD2;
             decode_failed = true;
             compile_state.scan_end = rip + 1;
@@ -3340,17 +3350,18 @@ void Recompiler::linkPublishedBlock(const BlockMetadata* metadata, const Publish
         return;
     }
 
-    u8* code = (u8*)metadata->host_address;
+    u8* code = code_cache->getBlockCode(metadata);
     for (const LinkSite& site : compile_state.link_sites) {
         ASSERT(site.offset + 2 * sizeof(u32) <= info.size);
         u8* link_location = code + site.offset;
         ASSERT(((u64)link_location & 0x3) == 0);
-        if (!blockExists(site.target)) {
+        BlockMetadata* target = code_cache->getPublishedBlock(site.target);
+        if (!target) {
             addPendingLink(link_location, site.target, site.return_hint);
             continue;
         }
 
-        writeDirectLink(link_location, getBlockMetadata(site.target).host_address, site.return_hint);
+        writeDirectLink(link_location, (u64)code_cache->getBlockCode(target), site.return_hint);
     }
 }
 
@@ -3359,7 +3370,8 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
         return;
     }
 
-    if (!blockExists(address)) {
+    BlockMetadata* block = code_cache->getPublishedBlock(address);
+    if (!block) {
         return;
     }
 
@@ -3370,7 +3382,7 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
         return;
     }
 
-    const u64 target = getBlockMetadata(address).host_address;
+    const u64 target = (u64)code_cache->getBlockCode(block);
     auto& links = it->second;
     for (uintptr_t link : links) {
         bool has_return_hint = link & (u64)PendingLinkFlags::HasReturnHint;
@@ -4050,8 +4062,7 @@ void Recompiler::setTOP(biscuit::GPR new_top) {
     as.SB(new_top, offsetof(ThreadState, ctx.fpu_top), Allocations::threadStatePointer());
 }
 
-void Recompiler::patchBlockEntry(u64 host_address) {
-    u32* address = (u32*)host_address;
+u32 Recompiler::patchedBlockEntryWord() {
     u32 storage;
     Assembler tas((u8*)&storage, 4);
     static_assert(ScratchAllocator::isScratch(t4));
@@ -4067,8 +4078,18 @@ void Recompiler::patchBlockEntry(u64 host_address) {
     // so we use C.LDSP here
     tas.C_LDSP(t4, offsetof(felix86_frame, invalidate_caller_thunk_ptr));
     tas.C_JALR(t4); // ra is used in invalidate_caller_thunk
+    return storage;
+}
+
+bool Recompiler::patchBlockEntry(u64 host_address) {
+    u32* address = (u32*)host_address;
     ASSERT(((u64)address & 0x3) == 0);
-    __atomic_exchange_n(address, storage, __ATOMIC_SEQ_CST);
+    const u32 word = patchedBlockEntryWord();
+    return __atomic_exchange_n(address, word, __ATOMIC_SEQ_CST) != word;
+}
+
+bool Recompiler::isBlockEntryPatched(u64 host_address) {
+    return __atomic_load_n((u32*)host_address, __ATOMIC_ACQUIRE) == patchedBlockEntryWord();
 }
 
 bool Recompiler::shouldSelfValidate(u64 start, u64 end) {
