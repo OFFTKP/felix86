@@ -187,6 +187,20 @@ struct CodeCache {
 
     BlockMetadata* getBlockByHostPc(u64 host_pc);
 
+    void addPendingLink(TaggedAddress address, u64 link) {
+        pending_links[address].push_back(link);
+    }
+
+    std::vector<u64> takePendingLinks(TaggedAddress address) {
+        auto it = pending_links.find(address);
+        if (it == pending_links.end()) {
+            return {};
+        }
+        std::vector<u64> links = std::move(it->second);
+        pending_links.erase(it);
+        return links;
+    }
+
     template <typename ShouldErase>
     int eraseBlocksInRange(u64 start, u64 end, ShouldErase&& should_erase) {
         auto guard = page_map_lock.lock();
@@ -239,6 +253,10 @@ private:
     CodeCachePointers pointers{};
 
     std::unordered_map<TaggedAddress, BlockSlot> block_slots{};
+
+    // Pointers to blocks to be linked. The top 7 bits are used to denote various flags
+    // related to the block as a bitset.
+    std::unordered_map<TaggedAddress, std::vector<u64>> pending_links{};
 
     Semaphore page_map_lock;
     std::map<u64, std::vector<BlockMetadata*>> page_map{};

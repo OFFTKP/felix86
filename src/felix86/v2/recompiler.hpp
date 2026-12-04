@@ -938,10 +938,6 @@ private:
 
     CompileState compile_state{};
 
-    /// Pointers to blocks to be linked. The top 7 bits are used to denote various flags
-    // related to the block as a bitset.
-    std::unordered_map<TaggedAddress, std::vector<u64>> pending_links{};
-
     std::deque<u64> calltrace{};
 
     FlagMode flag_mode = FlagMode::Default;

@@ -355,7 +355,6 @@ void Recompiler::clearCodeCache(ThreadState* state) {
     WARN("Clearing cache on thread %u", gettid());
     state->pending_cache_clear = false;
     code_cache->clear();
-    pending_links.clear();
     clearAddressCache();
 }
 
@@ -2314,7 +2313,7 @@ void Recompiler::restoreState() {
 }
 
 void Recompiler::addPendingLink(u8* link_location, TaggedAddress target, bool return_hint) {
-    pending_links[target].push_back(encodePendingLink(link_location, return_hint));
+    code_cache->addPendingLink(target, encodePendingLink(link_location, return_hint));
 }
 
 u64 Recompiler::encodePendingLink(u8* link_location, bool return_hint) {
@@ -3377,13 +3376,12 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
 
     u64 min = -1ull;
     u64 max = 0;
-    auto it = pending_links.find(address);
-    if (it == pending_links.end()) {
+    std::vector<u64> links = code_cache->takePendingLinks(address);
+    if (links.empty()) {
         return;
     }
 
     const u64 target = (u64)code_cache->getBlockCode(block);
-    auto& links = it->second;
     for (uintptr_t link : links) {
         bool has_return_hint = link & (u64)PendingLinkFlags::HasReturnHint;
 
@@ -3401,9 +3399,6 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
     }
 
     flush_icache(min, max + 4096);
-
-    // Free the memory as pending_links won't be used after the block is compiled
-    pending_links.erase(it);
 }
 
 u64 Recompiler::zextImmediate(u64 imm, ZyanU8 size) {

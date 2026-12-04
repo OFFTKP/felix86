@@ -229,6 +229,8 @@ void CodeCache::clear() {
 
     block_slots.clear();
 
+    pending_links.clear();
+
     host_pc_map.clear();
     cursor = getBlockArea();
     record_cursor = getMappedEnd();
