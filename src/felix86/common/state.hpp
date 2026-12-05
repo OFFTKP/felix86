@@ -337,12 +337,47 @@ struct ThreadState {
 
     void* reservation_base = nullptr;
 
+    u64 local_qsbr_epoch = 0;
+    bool offline = true;
+    bool poked = false;
+
+    u64 GetEpoch() const {
+        return __atomic_load_n(&local_qsbr_epoch, __ATOMIC_ACQUIRE);
+    }
+
+    u64 ExchangeEpoch(u64 epoch) {
+        return __atomic_exchange_n(&local_qsbr_epoch, epoch, __ATOMIC_RELEASE);
+    }
+
+    bool IsOffline() const {
+        return __atomic_load_n(&offline, __ATOMIC_ACQUIRE);
+    }
+
+    void SetOffline(bool value) {
+        __atomic_store_n(&offline, value, __ATOMIC_RELEASE);
+    }
+
+    bool TakePoke() {
+        return __atomic_exchange_n(&poked, false, __ATOMIC_SEQ_CST);
+    }
+
     void ArmSafepoint() {
         ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_NONE) == 0);
     }
 
+    void Poke() {
+        __atomic_store_n(&poked, true, __ATOMIC_SEQ_CST);
+        ArmSafepoint();
+    }
+
     void DisarmSafepoint() {
         ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_READ | PROT_WRITE) == 0);
+        // We disarm safepoints when all signals are masked for the thread, so no new signals can enter while we protect
+        // However, poked can still be set from other threads and then we could mark as RW and ruin our safepoint PROT_NONE for poking
+        // So we check if poked is set and re-arm the safepoint
+        if (__atomic_load_n(&poked, __ATOMIC_SEQ_CST)) {
+            ArmSafepoint();
+        }
     }
 
     u64 GetGpr(x86_ref_e ref) const {

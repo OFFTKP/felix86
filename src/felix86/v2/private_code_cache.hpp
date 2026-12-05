@@ -15,6 +15,10 @@ struct PrivateCodeCache final : CodeCache {
         return pc >= (u64)getBlockArea() && pc < (u64)cursor;
     }
 
+    bool usesQSBR() const override {
+        return false;
+    }
+
 private:
     u8* getMappedEnd() const;
 

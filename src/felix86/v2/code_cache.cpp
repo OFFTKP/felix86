@@ -63,11 +63,10 @@ void CodeCache::setAreas(u8* thunk_area, u8* block_area, u64 block_area_size) {
     this->thunk_area = thunk_area;
     this->block_area = block_area;
     this->block_area_size = block_area_size;
-    pointers.start_of_code_cache = (u64)getBlockArea();
 
     if (g_config.perf_global) {
         std::string name = "felix86 code cache " + std::to_string(gettid());
-        g_process_globals.perf->addToFile(pointers.start_of_code_cache, getBlockAreaSize(), name);
+        g_process_globals.perf->addToFile((u64)getBlockArea(), getBlockAreaSize(), name);
     }
 }
 
