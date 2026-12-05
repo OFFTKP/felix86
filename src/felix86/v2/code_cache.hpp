@@ -115,7 +115,6 @@ struct CodeCachePointers {
     u64 not_mapped{};
     u64 not_read{};
     u64 not_exec{};
-    u64 start_of_code_cache{};
     InterruptibleSyscallFunc interruptible_syscall{};
     u64 interruptible_syscall_ecall{};
     u64 interruptible_syscall_eintr{};
@@ -155,6 +154,8 @@ struct CodeCache {
     }
 
     virtual bool isInUsedArea(u64 pc) const = 0;
+
+    virtual bool usesQSBR() const = 0;
 
     u8* getBlockCode(const BlockMetadata* metadata) const {
         return mapping_start + metadata->offset;

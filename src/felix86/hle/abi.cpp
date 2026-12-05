@@ -1,6 +1,7 @@
 #include <sys/mman.h>
 #include "felix86/common/global.hpp"
 #include "felix86/common/log.hpp"
+#include "felix86/common/qsbr.hpp"
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
@@ -428,7 +429,13 @@ void GuestToHostMarshaller::emitEpilogue(biscuit::Assembler& as) {
 static void enter_dispatcher_for_callback(ThreadState* state) {
     u64 rip = state->ctx.rip;
     VERBOSE("Entering dispatcher for callback at %lx", rip);
+    if (state->recompiler->getCodeCache().usesQSBR()) {
+        QSBR::mark_online();
+    }
     state->recompiler->enterDispatcher(state);
+    if (!state->IsOffline()) {
+        QSBR::mark_offline();
+    }
     VERBOSE("Finished callback %lx", rip);
 }
 

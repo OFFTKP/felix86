@@ -550,10 +550,6 @@ struct Recompiler {
         return mode32 ? pointers.compile_next_32 : pointers.compile_next;
     }
 
-    u8* getStartOfCodeCache() const {
-        return (u8*)code_cache->getPointers().start_of_code_cache;
-    }
-
     static bool isAddressable(u64 rip) {
         return (rip & ~mmap_max_addr()) == 0;
     }
@@ -672,10 +668,6 @@ struct Recompiler {
             as.JALR(t4);
             restoreState();
         }
-    }
-
-    u8* getEndOfCodeCache() const {
-        return code_cache->getBlockArea() + code_cache->getBlockAreaSize();
     }
 
     u8* getCursor() const {
