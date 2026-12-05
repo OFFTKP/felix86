@@ -128,8 +128,7 @@ struct CodeCachePointers {
 };
 
 struct CodeCache {
-    CodeCache();
-    ~CodeCache();
+    virtual ~CodeCache();
     CodeCache(const CodeCache&) = delete;
     CodeCache& operator=(const CodeCache&) = delete;
 
@@ -144,18 +143,18 @@ struct CodeCache {
     }
 
     u8* getThunkArea() const {
-        return mapping_start;
+        return thunk_area;
     }
 
     u8* getBlockArea() const {
-        return mapping_start + thunk_area_size;
+        return block_area;
     }
 
-    u64 getBlockAreaSize() const;
-
-    bool isInUsedArea(u64 pc) const {
-        return pc >= (u64)getBlockArea() && pc < (u64)cursor;
+    u64 getBlockAreaSize() const {
+        return block_area_size;
     }
+
+    virtual bool isInUsedArea(u64 pc) const = 0;
 
     u8* getBlockCode(const BlockMetadata* metadata) const {
         return mapping_start + metadata->offset;
@@ -172,8 +171,6 @@ struct CodeCache {
     bool blockExists(TaggedAddress address) {
         return getPublishedBlock(address) != nullptr;
     }
-
-    BlockMetadata* copyBlock(const PublishInfo& info);
 
     void addBlockToPages(BlockMetadata* block);
 
@@ -233,12 +230,18 @@ struct CodeCache {
 
     bool invalidateBlock(BlockMetadata* block);
 
-    void clear();
+    virtual BlockMetadata* copyBlock(const PublishInfo& info) = 0;
 
-private:
-    u8* getMappedEnd() const;
+    virtual void clear() = 0;
 
-    bool grow();
+    virtual void flushCode(u64 start, u64 end) const = 0;
+
+protected:
+    CodeCache() = default;
+
+    void reserve(u64 total_size, u64 initial_size);
+
+    void setAreas(u8* thunk_area, u8* block_area, u64 block_area_size);
 
     BlockMetadata* writeBlock(u8* code, u64 code_size, u8* record, const PublishInfo& info);
 
@@ -247,9 +250,9 @@ private:
     u8* mapping_start{};
     void* reservation_base{};
     u64 reservation_size{};
-    u64 size_index = 0;
-    u8* cursor{};
-    u8* record_cursor{};
+    u8* thunk_area{};
+    u8* block_area{};
+    u64 block_area_size{};
     CodeCachePointers pointers{};
 
     std::unordered_map<TaggedAddress, BlockSlot> block_slots{};
@@ -264,4 +267,8 @@ private:
     // For fast host pc -> block metadata lookup (binary search vs looking up one by one)
     // on signal handlers
     std::map<u64, BlockMetadata*> host_pc_map{};
+};
+
+struct CodeCacheManager {
+    static CodeCache* createPrivate();
 };

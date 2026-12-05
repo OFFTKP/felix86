@@ -242,8 +242,6 @@ static bool readsOnlyLowHalfOf32BitOperands(const ZydisDecodedInstruction& instr
 }
 
 Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
-    Dispatcher::emitDispatcher(code_cache->getThunkArea(), CodeCache::thunk_area_size, code_cache->getPointers(), relocatable);
-
     staging_buffer = mmap(nullptr, staging_buffer_size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     ASSERT_MSG(staging_buffer != MAP_FAILED, "Failed to map staging buffer with %d", errno);
 
@@ -252,10 +250,25 @@ Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
     if (g_config.auto_compress) {
         as.EnableOptimization(Optimization::AutoCompress);
     }
+
+    useCodeCache(createPrivateCodeCache());
 }
 
 Recompiler::~Recompiler() {
     munmap(staging_buffer, staging_buffer_size);
+
+    delete private_cache;
+}
+
+CodeCache* Recompiler::createPrivateCodeCache() {
+    CodeCache* cache = CodeCacheManager::createPrivate();
+    Dispatcher::emitDispatcher(cache->getThunkArea(), CodeCache::thunk_area_size, cache->getPointers(), relocatable);
+    __atomic_store_n(&private_cache, cache, __ATOMIC_RELEASE);
+    return cache;
+}
+
+void Recompiler::useCodeCache(CodeCache* cache) {
+    code_cache = cache;
 }
 
 // Note: This function is important. When we invalidate a block range, our choices are either iterate every block that links
@@ -292,7 +305,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
                 // This isn't a correctness issue but a bad SMC hit
                 addSmcHit(rip);
                 patchBlockEntry((u64)invalid_block);
-                flush_icache((u64)invalid_block, (u64)invalid_block + 4);
+                recompiler->code_cache->flushCode((u64)invalid_block, (u64)invalid_block + 4);
                 recompiler->code_cache->removeBlockFromPages(metadata);
             }
         }
@@ -345,7 +358,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
             writeDispatcherExit(link_location, mode32, return_hint, true);
             recompiler->addPendingLink(link_location, address, return_hint);
         }
-        flush_icache((u64)link_location, (u64)link_location + 4096);
+        recompiler->code_cache->flushCode((u64)link_location, (u64)link_location + 4096);
     } else {
         // The dispatcher makes sure the third argument is set to 0 if we get here not from a link
     }
@@ -577,7 +590,7 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
     linkPublishedBlock(published, info);
 
     u64 code = (u64)code_cache->getBlockCode(published);
-    flush_icache(code, code + info.size);
+    code_cache->flushCode(code, code + info.size);
 
     return published;
 }
@@ -3398,7 +3411,7 @@ void Recompiler::expirePendingLinks(TaggedAddress address) {
         }
     }
 
-    flush_icache(min, max + 4096);
+    code_cache->flushCode(min, max + 4096);
 }
 
 u64 Recompiler::zextImmediate(u64 imm, ZyanU8 size) {
@@ -4148,16 +4161,20 @@ void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, I
     u64 max = 0;
     u64 blocks = 0;
     std::vector<u64> smc_pages;
-    for (ThreadState* state : g_process_globals.states) {
-        blocks += state->recompiler->getCodeCache().invalidateRange(start, end, kind, smc_pages);
-
-        u64 cache_start = (u64)state->recompiler->getStartOfCodeCache();
-        u64 cache_end = (u64)state->recompiler->getEndOfCodeCache();
-        if (cache_start < min) {
-            min = cache_start;
+    auto invalidate = [&](CodeCache* cache) {
+        int count = cache->invalidateRange(start, end, kind, smc_pages);
+        if (count == 0) {
+            return;
         }
-        if (cache_end > max) {
-            max = cache_end;
+
+        blocks += count;
+        min = std::min(min, (u64)cache->getBlockArea());
+        max = std::max(max, (u64)cache->getBlockArea() + cache->getBlockAreaSize());
+    };
+
+    for (ThreadState* state : g_process_globals.states) {
+        if (CodeCache* private_code_cache = state->recompiler->getPrivateCodeCache()) {
+            invalidate(private_code_cache);
         }
     }
 
