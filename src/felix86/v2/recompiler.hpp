@@ -394,6 +394,10 @@ struct Recompiler {
 
     static void invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind = InvalidationKind::Reset);
 
+    CodeCache* getPrivateCodeCache() const {
+        return __atomic_load_n(&private_cache, __ATOMIC_ACQUIRE);
+    }
+
     bool isSingleStepping() const {
         return g_config.single_step || compile_state.single_step_mode != SingleStepMode::None;
     }
@@ -930,7 +934,12 @@ private:
 
     bool elideZext32(x86_ref_e ref);
 
-    std::unique_ptr<CodeCache> code_cache = std::make_unique<CodeCache>();
+    CodeCache* createPrivateCodeCache();
+
+    void useCodeCache(CodeCache* cache);
+
+    CodeCache* code_cache = nullptr;
+    CodeCache* private_cache = nullptr;
     biscuit::Assembler as{};
     ZydisDecoder decoder{};
 
