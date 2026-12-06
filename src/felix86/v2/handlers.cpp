@@ -25,7 +25,7 @@
 
 void felix86_syscall(felix86_frame* frame);
 
-void felix86_syscall32(felix86_frame* frame, u32 rip_nex);
+void felix86_syscall32(felix86_frame* frame, u64 rip_next);
 
 void felix86_cpuid(ThreadState* state);
 
@@ -5876,7 +5876,9 @@ FAST_HANDLE(SYSCALL) {
     // Normally the syscall instruction also writes the flags to R11 but we don't need them in our syscall handler
     rec.writebackState();
     as.MV(a0, sp);
-    rec.callPointer(offsetof(ThreadState, felix86_syscall));
+    as.ADDI(a1, ripreg, instruction.length);
+    as.MV(a3, x0);
+    rec.callSyscallThunk();
     rec.restoreState();
 
     biscuit::Label after;
@@ -15046,7 +15048,8 @@ FAST_HANDLE(INT) {
         rec.writebackState();
         as.MV(a0, sp);
         as.ADDI(a1, ripreg, instruction.length);
-        rec.callPointer(offsetof(ThreadState, felix86_syscall32));
+        as.LI(a3, 1);
+        rec.callSyscallThunk();
         rec.restoreState();
 
         biscuit::Label after;
