@@ -9241,7 +9241,7 @@
     "c4e35940ddaa": {
         "instruction_count": 68,
         "expected_asm": [
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFMUL.VV        v3, xmm4, xmm5, none",
             "ADDI            t1, ra, 0x140(320)",
@@ -9317,7 +9317,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v3, rdi, none, 1",
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFMUL.VV        v4, xmm2, v3, none",
             "ADDI            t1, ra, 0x140(320)",
@@ -9391,7 +9391,7 @@
     "c4e35d40ddaa": {
         "instruction_count": 65,
         "expected_asm": [
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "VFMUL.VV        v2, xmm4, xmm5, none",
             "ADDI            t1, ra, 0x140(320)",
@@ -9465,7 +9465,7 @@
             "ADDIW           ra, zero, 0x20(32)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
             "VFMUL.VV        v3, xmm2, v2, none",
             "ADDI            t1, ra, 0x140(320)",
@@ -9536,7 +9536,7 @@
     "c4e35941ddaa": {
         "instruction_count": 46,
         "expected_asm": [
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VFMUL.VV        v3, xmm4, xmm5, none",
             "ADDI            t1, ra, 0x240(576)",
@@ -9590,7 +9590,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v3, rdi, none, 1",
-            "LD              ra, sp, 0x30(48)",
+            "LD              ra, sp, 0x38(56)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VFMUL.VV        v4, xmm2, v3, none",
             "ADDI            t1, ra, 0x240(576)",

@@ -28,6 +28,7 @@
 #include "felix86/common/global.hpp"
 #undef VMIN
 #include "felix86/common/log.hpp"
+#include "felix86/common/qsbr.hpp"
 #include "felix86/common/script.hpp"
 #include "felix86/common/state.hpp"
 #include "felix86/common/strace.hpp"
@@ -2318,7 +2319,51 @@ enum {
     SYS_SENDMMSG = 20,
 };
 
-void felix86_syscall32(felix86_frame* frame, u32 rip_next) {
+// This wrapper guards against two things:
+// - RIP changed during syscall (possible in sigreturn, or if guest is in syscall stop and tracer changes it)
+// in which cases it needs to jump back to the dispatcher instead of back to the block, and syscall_thunk
+// handles a return of 0 to do that
+// OR
+// - Cache invalidated during syscall. Syscalls mark the thread as offline, so a segment could be retired
+// or reclaimed. In those cases we need to again return to the dispatcher as the return address is invalid
+u64 felix86_syscall_wrapper(felix86_frame* frame, u64 rip_next, u64 return_address, u64 int80) {
+    ThreadState* state = frame->state;
+    CodeCache& code_cache = state->recompiler->getCodeCache();
+    const u64 rip = state->ctx.rip;
+    const u16 cs = state->ctx.cs;
+    const u64 generation = code_cache.codeGeneration(return_address);
+
+    const bool was_online = !state->IsOffline();
+    if (was_online) {
+        // Mark threads in syscalls offline. This way we can't have threads hold segments while they are sleeping
+        QSBR::mark_offline();
+    }
+    if (int80) {
+        felix86_syscall32(frame, rip_next);
+    } else {
+        felix86_syscall(frame);
+    }
+    if (was_online) {
+        QSBR::mark_online();
+    }
+
+    if (state->sigreturned) {
+        return 0;
+    }
+
+    const bool ruined = &state->recompiler->getCodeCache() != &code_cache || code_cache.isCodeRuined(return_address, generation);
+    if (!ruined) {
+        return return_address;
+    }
+
+    // Ptrace RIP/CS change check
+    if (state->ctx.rip == rip && state->ctx.cs == cs) {
+        state->ctx.rip = rip_next;
+    }
+    return 0;
+}
+
+void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
     ASSERT(frame->magic == felix86_frame::expected_magic);
     ThreadState* state = frame->state;
     bool mode32 = state->ctx.Mode32();

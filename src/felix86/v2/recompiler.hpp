@@ -647,6 +647,16 @@ struct Recompiler {
         }
     }
 
+    void callSyscallThunk() {
+        ASSERT(ScratchAllocator::isScratch(t4));
+        as.LD(t4, offsetof(felix86_frame, syscall_thunk_ptr), sp);
+        as.JALR(t4);
+    }
+
+    bool isInThunkArea(u64 pc) const {
+        return code_cache->isInThunkArea(pc);
+    }
+
     void pushCalltrace() {
         if (g_config.calltrace) {
             ASSERT(ScratchAllocator::isScratch(t4));

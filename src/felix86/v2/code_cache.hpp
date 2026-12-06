@@ -157,6 +157,10 @@ struct CodeCache {
 
     virtual bool usesQSBR() const = 0;
 
+    bool isInThunkArea(u64 pc) const {
+        return pc >= (u64)getThunkArea() && pc < (u64)getThunkArea() + thunk_area_size;
+    }
+
     u8* getBlockCode(const BlockMetadata* metadata) const {
         return mapping_start + metadata->offset;
     }
@@ -234,6 +238,16 @@ struct CodeCache {
     virtual BlockMetadata* copyBlock(const PublishInfo& info) = 0;
 
     virtual void clear() = 0;
+
+    virtual u64 codeGeneration(u64 pc) const = 0;
+
+    static bool isRetiring(u64 generation) {
+        return generation & 1;
+    }
+
+    bool isCodeRuined(u64 pc, u64 old_generation) const {
+        return isRetiring(old_generation) || codeGeneration(pc) != old_generation;
+    }
 
     virtual void flushCode(u64 start, u64 end) const = 0;
 

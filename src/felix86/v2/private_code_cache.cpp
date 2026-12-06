@@ -93,4 +93,5 @@ void PrivateCodeCache::clear() {
 
     cursor = getBlockArea();
     record_cursor = getMappedEnd();
+    __atomic_fetch_add(&generation, 2, __ATOMIC_RELEASE);
 }

@@ -1395,7 +1395,7 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
         return false;
     }
 
-    if (!current_state->recompiler->isInJitCode(pc)) {
+    if (!current_state->recompiler->isInJitCode(pc) && !current_state->recompiler->isInThunkArea(pc)) {
         // Not in JIT code, rare but possible
         SIGLOG("Not in jit code");
         return false;
