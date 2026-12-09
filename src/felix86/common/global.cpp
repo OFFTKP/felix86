@@ -96,6 +96,7 @@ void ProcessGlobals::initialize() {
     // Re-initialize these
     states_lock = Semaphore();
     symbols_lock = Semaphore();
+    thunks_lock = Semaphore();
 
     // Reset the states stored here
     states = {};
@@ -126,9 +127,11 @@ void ProcessGlobals::before_fork() {
     symbols_lock.lock_before_fork();
     shm_manager.lock_before_fork();
     g_mapper->before_fork();
+    thunks_lock.lock_before_fork();
 }
 
 void ProcessGlobals::after_fork_child() {
+    thunks_lock.unlock_after_fork();
     g_mapper->after_fork_child();
     shm_manager.unlock_after_fork();
     symbols_lock.unlock_after_fork();
@@ -138,6 +141,7 @@ void ProcessGlobals::after_fork_child() {
 }
 
 void ProcessGlobals::after_fork_parent() {
+    thunks_lock.unlock_after_fork();
     g_mapper->after_fork_parent();
     shm_manager.unlock_after_fork();
     symbols_lock.unlock_after_fork();

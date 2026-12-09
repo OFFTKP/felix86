@@ -124,6 +124,10 @@ static void emitDispatcherCore(biscuit::Assembler& as, CodeCachePointers& pointe
     as.LILabel(t1, &syscall_thunk);
     as.SD(t1, offsetof(felix86_frame, syscall_thunk_ptr), sp);
 
+    biscuit::Label restore_and_compile_next;
+    as.LILabel(t1, &restore_and_compile_next);
+    as.SD(t1, offsetof(felix86_frame, restore_and_compile_next_ptr), sp);
+
     as.MV(Allocations::threadStatePointer(), a0);
 
     pointers.restore_state = (u64)as.GetCursorPointer();
@@ -252,6 +256,10 @@ static void emitDispatcherCore(biscuit::Assembler& as, CodeCachePointers& pointe
     CommonEmit::restoreGuestState(as, scratches, true);
     as.SLTIU(x0, x0, FELIX86_HINT_SAFEPOINT_SYSCALL);
     as.LD(x0, -8, Allocations::threadStatePointer());
+    as.J(&compile_next_skip_address_cache_label);
+
+    as.Bind(&restore_and_compile_next);
+    CommonEmit::restoreGuestState(as, scratches, true);
     as.J(&compile_next_skip_address_cache_label);
 }
 

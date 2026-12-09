@@ -46,6 +46,7 @@ struct ProcessGlobals {
     std::vector<ThreadState*> states{};
 
     Semaphore symbols_lock{};
+    Semaphore thunks_lock{};
     std::map<u64, MappedRegion> mapped_regions{};
     std::map<u64, Symbol> symbols{};
     std::unique_ptr<Perf> perf;
