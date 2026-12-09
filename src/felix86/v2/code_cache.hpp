@@ -166,6 +166,10 @@ struct CodeCache {
     }
 
     BlockSlot& getSlot(TaggedAddress address) {
+        if (!lock_slots) {
+            return block_slots[address];
+        }
+        auto guard = slots_lock.lock();
         return block_slots[address];
     }
 
@@ -184,6 +188,7 @@ struct CodeCache {
     void setPublishedBlock(TaggedAddress address, BlockMetadata* block);
 
     void addHostPcLookup(u64 last_host_byte, BlockMetadata* block) {
+        auto guard = host_pc_lock.lock();
         host_pc_map[last_host_byte] = block;
     }
 
@@ -239,6 +244,10 @@ struct CodeCache {
 
     virtual void clear() = 0;
 
+    [[nodiscard]] SemaphoreGuard lockLinks() {
+        return links_lock.lock();
+    }
+
     virtual u64 codeGeneration(u64 pc) const = 0;
 
     static bool isRetiring(u64 generation) {
@@ -250,6 +259,10 @@ struct CodeCache {
     }
 
     virtual void flushCode(u64 start, u64 end) const = 0;
+
+    void lockBeforeFork();
+
+    void unlockAfterFork();
 
 protected:
     CodeCache() = default;
@@ -270,6 +283,8 @@ protected:
     u64 block_area_size{};
     CodeCachePointers pointers{};
 
+    bool lock_slots = false;
+    Semaphore slots_lock;
     std::unordered_map<TaggedAddress, BlockSlot> block_slots{};
 
     // Pointers to blocks to be linked. The top 7 bits are used to denote various flags
@@ -279,8 +294,11 @@ protected:
     Semaphore page_map_lock;
     std::map<u64, std::vector<BlockMetadata*>> page_map{};
 
+    Semaphore links_lock;
+
     // For fast host pc -> block metadata lookup (binary search vs looking up one by one)
     // on signal handlers
+    Semaphore host_pc_lock;
     std::map<u64, BlockMetadata*> host_pc_map{};
 };
 

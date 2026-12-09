@@ -87,7 +87,10 @@ void PrivateCodeCache::clear() {
 
     block_slots.clear();
 
-    host_pc_map.clear();
+    {
+        auto guard = host_pc_lock.lock();
+        host_pc_map.clear();
+    }
 
     pending_links.clear();
 

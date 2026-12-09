@@ -398,6 +398,10 @@ struct Recompiler {
         return __atomic_load_n(&private_cache, __ATOMIC_ACQUIRE);
     }
 
+    void lockCodeCachesBeforeFork();
+
+    void unlockCodeCachesAfterFork();
+
     bool isSingleStepping() const {
         return g_config.single_step || compile_state.single_step_mode != SingleStepMode::None;
     }
