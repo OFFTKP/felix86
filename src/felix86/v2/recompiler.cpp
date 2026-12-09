@@ -4151,6 +4151,18 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
     resetScratch();
 }
 
+void Recompiler::lockCodeCachesBeforeFork() {
+    if (private_cache) {
+        private_cache->lockBeforeFork();
+    }
+}
+
+void Recompiler::unlockCodeCachesAfterFork() {
+    if (private_cache) {
+        private_cache->unlockAfterFork();
+    }
+}
+
 void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind) {
     // Get all the pages in this range, search all thread states for these pages, invalidate the blocks in those pages
     auto states_guard = g_process_globals.states_lock.lock();

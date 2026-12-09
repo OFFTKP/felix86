@@ -118,12 +118,16 @@ void CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block) {
 }
 
 BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {
-    auto it = host_pc_map.lower_bound(host_pc);
-    if (it == host_pc_map.end()) {
-        WARN("PC: %lx not inside any block?", host_pc);
-        return nullptr;
+    BlockMetadata* block;
+    {
+        auto guard = host_pc_lock.lock();
+        auto it = host_pc_map.lower_bound(host_pc);
+        if (it == host_pc_map.end()) {
+            WARN("PC: %lx not inside any block?", host_pc);
+            return nullptr;
+        }
+        block = it->second;
     }
-    BlockMetadata* block = it->second;
     u64 address_start = (u64)getBlockCode(block);
     u64 address_end = address_start;
     for (u32 i = 0; i < block->count; i++) {
@@ -153,6 +157,20 @@ int CodeCache::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::v
 
 bool CodeCache::invalidateBlock(BlockMetadata* block) {
     return Recompiler::patchBlockEntry((u64)getBlockCode(block));
+}
+
+void CodeCache::lockBeforeFork() {
+    links_lock.lock_before_fork();
+    page_map_lock.lock_before_fork();
+    slots_lock.lock_before_fork();
+    host_pc_lock.lock_before_fork();
+}
+
+void CodeCache::unlockAfterFork() {
+    host_pc_lock.unlock_after_fork();
+    slots_lock.unlock_after_fork();
+    page_map_lock.unlock_after_fork();
+    links_lock.unlock_after_fork();
 }
 
 CodeCache* CodeCacheManager::createPrivate() {
