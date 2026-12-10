@@ -407,9 +407,15 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
             }
             lhs = result;
         } else {
-            lhs = getCompareGPR(rec, &operands[0]);
+            bool sexted_after = fused.kind == FusedCompare::Signed && size != X86_SIZE_QWORD;
+            auto get = [&](ZydisDecodedOperand* operand) {
+                bool raw =
+                    sexted_after && operand->type == ZYDIS_OPERAND_TYPE_REGISTER && Recompiler::zydisToSize(operand->reg.value) != X86_SIZE_BYTE_HIGH;
+                return raw ? rec.getGPR(operand, X86_SIZE_QWORD) : getCompareGPR(rec, operand);
+            };
+            lhs = get(&operands[0]);
             if (!same_register) {
-                biscuit::GPR src = getCompareGPR(rec, &operands[1]);
+                biscuit::GPR src = get(&operands[1]);
                 biscuit::GPR result = rec.scratch();
                 as.AND(result, lhs, src);
                 lhs = result;
@@ -1173,6 +1179,9 @@ FAST_HANDLE(MOV) {
             u64 value = operands[0].size == 32 ? (u64)(u32)operands[1].imm.value.u : (u64)operands[1].imm.value.s;
             as.LI(dst, value);
             rec.setGPR(&operands[0], dst, value < 0x100 ? 8 : value < 0x10000 ? 16 : value <= 0xFFFFFFFFull ? 32 : 64);
+        } else if (operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+                   operands[1].imm.value.u == 0) {
+            rec.setGPR(&operands[0], x0);
         } else {
             biscuit::GPR src = rec.getGPR(&operands[1]);
             rec.setGPR(&operands[0], src);
@@ -1446,6 +1455,16 @@ FAST_HANDLE(SUB) {
         }
         // We can do it faster if we don't need to calculate flags
         return OP_noflags_destreg(rec, rip, as, instruction, operands, &Assembler::SUB, &Assembler::SUBW);
+    }
+
+    if (dst_reg && needs_cf && !needs_af && !needs_pf && !needs_zf && !needs_sf && !needs_of && operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE &&
+        instruction.operand_width >= 32) {
+        i64 imm = instruction.operand_width == 32 ? (i64)(i32)operands[1].imm.value.s : operands[1].imm.value.s;
+        if (imm > 0 && IsValidSigned12BitImm(imm)) {
+            biscuit::GPR lhs = rec.getGPR(&operands[0]);
+            as.SLTIU(rec.flag(X86_REF_CF), lhs, imm);
+            return OP_noflags_destreg_srcimm(rec, rip, as, instruction, operands, &Assembler::ADDI, &Assembler::ADDIW, &Assembler::ADD, -imm);
+        }
     }
 
     if (!needs_any_flag && operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER &&
@@ -2139,9 +2158,15 @@ FAST_HANDLE(XOR) {
     x86_size_e size = rec.getSize(&operands[0]);
 
     // Optimize this common case since xor is used to zero out a register frequently
-    if ((size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+    if ((size == X86_SIZE_BYTE || size == X86_SIZE_DWORD || size == X86_SIZE_QWORD) && operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
         operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[0].reg.value == operands[1].reg.value) {
-        rec.setGPR(&operands[0], x0, 8);
+        if (size == X86_SIZE_BYTE) {
+            biscuit::GPR full = rec.getGPR(&operands[0], X86_SIZE_QWORD);
+            as.ANDI(full, full, ~0xFF);
+            rec.markGPR(&operands[0]);
+        } else {
+            rec.setGPR(&operands[0], x0, 8);
+        }
 
         if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
             rec.clearFlag(X86_REF_CF);
@@ -2165,6 +2190,10 @@ FAST_HANDLE(XOR) {
 
         if (rec.shouldEmitFlag(rip, X86_REF_OF)) {
             rec.clearFlag(X86_REF_OF);
+        }
+
+        if (rec.shouldEmitFlag(rip, X86_REF_AF)) {
+            rec.clearFlag(X86_REF_AF);
         }
         return;
     }
@@ -2902,8 +2931,9 @@ FAST_HANDLE(RET) {
     ASSERT(ra_tmp == x1);
 
     biscuit::GPR rsp = rec.getGPR(X86_REF_RSP, rec.stackWidth());
-    biscuit::GPR scratch = rec.scratch();
-    rec.readMemory(scratch, rsp, 0, rec.stackWidth());
+    biscuit::GPR ripreg = Allocations::RIP();
+    // Don't need to zero extend here as it's loaded as a DWORD
+    rec.readMemory(ripreg, rsp, 0, rec.stackWidth());
 
     u64 imm = rec.stackPointerSize();
     if (operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
@@ -2914,14 +2944,10 @@ FAST_HANDLE(RET) {
 
     rec.setGPR(X86_REF_RSP, rec.stackWidth(), rsp);
 
-    biscuit::GPR ripreg = Allocations::RIP();
-    // Don't need to zero extend here as it's loaded as a DWORD
-    as.MV(ripreg, scratch);
-
     bool inline_lookup = rec.canPredictReturns();
     if (inline_lookup) {
         // If the guest address exists inside of the guest address cache lookup table then we may assume a block is compiled for that address.
-        rec.addressCacheLookup(scratch, [](Assembler& as, biscuit::GPR ret) { as.JALR(x0, 0, ret); }, MODE32, true);
+        rec.addressCacheLookup(ripreg, [](Assembler& as, biscuit::GPR ret) { as.JALR(x0, 0, ret); }, MODE32, true);
     }
 
     rec.backToDispatcher(MODE32, false, inline_lookup);
@@ -3461,11 +3487,19 @@ FAST_HANDLE(SHL_imm) {
     bool needs_of = rec.shouldEmitFlag(rip, X86_REF_OF) && shift == 1;
     bool needs_cf = rec.shouldEmitFlag(rip, X86_REF_CF) || needs_of;
     bool needs_any_flag = needs_cf || needs_of || needs_pf || needs_sf || needs_zf;
-    if (!needs_any_flag && operands[0].size == 64) {
+    if (raw32 || (operands[0].size == 64 && (operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER || !needs_any_flag))) {
         result = dst; // shift the allocated register directly
     }
 
     if (shift != 0) {
+        if (needs_cf) {
+            biscuit::GPR cf = rec.flag(X86_REF_CF);
+            u8 shift_right = rec.getBitSize(size) - shift;
+            shift_right &= 0x3F;
+            as.SRLI(cf, dst, shift_right);
+            as.ANDI(cf, cf, 1);
+        }
+
         as.SLLI(result, dst, shift);
 
         if (needs_pf) {
@@ -3478,14 +3512,6 @@ FAST_HANDLE(SHL_imm) {
 
         if (needs_sf) {
             rec.updateSign(result, size);
-        }
-
-        if (needs_cf) {
-            biscuit::GPR cf = rec.flag(X86_REF_CF);
-            u8 shift_right = rec.getBitSize(size) - shift;
-            shift_right &= 0x3F;
-            as.SRLI(cf, dst, shift_right);
-            as.ANDI(cf, cf, 1);
         }
 
         if (needs_of) {
