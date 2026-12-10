@@ -2172,8 +2172,8 @@
     "d1e2": {
         "instruction_count": 2,
         "expected_asm": [
-            "SLLI            ra, rdx, 0x1(1)",
-            "ADD.UW          rdx, ra, zero"
+            "SLLI            rdx, rdx, 0x1(1)",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "shl edx, 0x01"
     },
@@ -2224,8 +2224,8 @@
     "c1e23f": {
         "instruction_count": 2,
         "expected_asm": [
-            "SLLI            ra, rdx, 0x1f(31)",
-            "ADD.UW          rdx, ra, zero"
+            "SLLI            rdx, rdx, 0x1f(31)",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "shl edx, 0x3F"
     },
