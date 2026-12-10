@@ -17,6 +17,7 @@
 #include "felix86/common/zydis_types.hpp"
 #include "felix86/v2/allocations.hpp"
 #include "felix86/v2/code_cache.hpp"
+#include "felix86/v2/optimizer.hpp"
 #include "felix86/v2/scratch_allocator.hpp"
 
 #define FELIX86_HINT_SAFEPOINT_SYSCALL 0xa5
@@ -77,6 +78,15 @@ struct X87RegCache {
         }
     }
 
+    bool isReset() const {
+        for (int i = 0; i < 8; i++) {
+            if (x87[i].loaded || x87[i].dirty || x87[i].modify_tag || x87[i].is32bit || mmx[i].loaded || mmx[i].dirty) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     AllocatedX87Reg& loadedEntry(biscuit::FPR reg) {
         for (auto& entry : x87) {
             if (entry.loaded && entry.reg == reg) {
@@ -135,6 +145,12 @@ struct ZextFacts {
         below16 = width <= 16 ? (below16 | bit) : (below16 & ~bit);
         below32 = width <= 32 ? (below32 | bit) : (below32 & ~bit);
     }
+
+    void meet(const ZextFacts& other) {
+        below8 &= other.below8;
+        below16 &= other.below16;
+        below32 &= other.below32;
+    }
 };
 
 struct BlockState {
@@ -155,7 +171,8 @@ struct SideExit {
     biscuit::Label label;
     ptrdiff_t branch_offset;
     u64 target;
-    u64 ripreg_value;
+    BlockState block_state;
+    bool x87_reset;
 };
 
 struct CompileState {
@@ -180,6 +197,7 @@ struct CompileState {
 
     std::vector<SideExit> side_exits;
     bool superblocks_disabled = false;
+    ZydisBookkeeping zydis_bookkeeping{};
 
     std::vector<LinkSite> link_sites;
     std::vector<TranslationSize> translation_sizes;
@@ -798,6 +816,10 @@ struct Recompiler {
         compile_state.deferred_fip = 0;
     }
 
+    bool isX87Reset() const {
+        return compile_state.x87_cache.isReset() && compile_state.pushed_this_block == 0 && compile_state.deferred_fip == 0;
+    }
+
     void markX87RegAs32Bit(biscuit::FPR reg) {
         compile_state.x87_cache.loadedEntry(reg).is32bit = true;
     }
@@ -929,6 +951,8 @@ private:
     bool checkIfBreakpoint(u64 rip);
 
     void emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length);
+
+    void bindSideExits(u64 rip);
 
     bool emitSideExitStubs();
 

@@ -717,6 +717,13 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         }
 
         resetScratch();
+        ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
+        bindSideExits(rip);
+
+        if (g_config.optimization_pass) {
+            Optimizer::zydis_instruction_pass(compile_state.zydis_bookkeeping, instruction, operands);
+        }
+
         if (is_mmx) {
             if (!ran_mmx_once) {
                 // Set FPU tag word to valid for the first MMX instruction in this block
@@ -1064,6 +1071,7 @@ void Recompiler::resetBlockState(u64 rip) {
     compile_state.instruction_index = 0;
     compile_state.block_state.pushpop_offset = 0;
     compile_state.side_exits.clear();
+    compile_state.zydis_bookkeeping.reset();
 }
 
 void Recompiler::flushBlockState(u64 rip) {
@@ -2503,7 +2511,6 @@ bool Recompiler::scanAhead(u64 rip) {
     u64 initial_rip = rip;
     u64 lowest_rip_write = UINT64_MAX;
     compile_state.instructions.clear();
-    ZydisBookkeeping zydis_state{};
     std::vector<FlagAccessData::ScanAccess> scan_entries;
     bool decode_failed = false;
     int instrs_left = scan_ahead_budget;
@@ -2576,10 +2583,6 @@ bool Recompiler::scanAhead(u64 rip) {
             compile_state.instructions.pop_back();
             compile_state.scan_end = rip;
             break;
-        }
-
-        if (g_config.optimization_pass) {
-            Optimizer::zydis_instruction_pass(zydis_state, instruction, operands);
         }
 
         for (int i = 0; i < std::min((int)instruction.operand_count, 2); i++) {
@@ -3227,14 +3230,50 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
     SideExit& side_exit = compile_state.side_exits.emplace_back();
     side_exit.branch_offset = as.GetCodeBuffer().GetCursorOffset();
     side_exit.target = rip_true;
-    side_exit.ripreg_value = getCurrentRipregValue();
+    side_exit.block_state = compile_state.block_state;
+    side_exit.x87_reset = isX87Reset();
     emitBranch(as, cond, lhs, rhs, &side_exit.label);
+}
+
+void Recompiler::bindSideExits(u64 rip) {
+    BlockState& state = compile_state.block_state;
+    if (state.pushpop_offset != 0 || state.dirty_upper_gprs != 0 || !isX87Reset()) {
+        return;
+    }
+
+    bool bound = false;
+    const ptrdiff_t offset = as.GetCodeBuffer().GetCursorOffset();
+    for (SideExit& side_exit : compile_state.side_exits) {
+        const BlockState& other = side_exit.block_state;
+        const bool compatible = !side_exit.label.IsBound() && side_exit.target == rip && side_exit.x87_reset && other.pushpop_offset == 0 &&
+                                other.ripreg_value == state.ripreg_value && other.x87_state == state.x87_state && other.fsrm_sse == state.fsrm_sse &&
+                                IsValidBTypeImm(offset - side_exit.branch_offset);
+        if (!compatible) {
+            continue;
+        }
+
+        as.Bind(&side_exit.label);
+        state.zext.meet(other.zext);
+        state.v0_has_mask = state.v0_has_mask && other.v0_has_mask;
+        if (other.sew != state.sew || other.vlen != state.vlen || other.grouping != state.grouping) {
+            resetVectorState();
+        }
+        bound = true;
+    }
+
+    if (bound) {
+        compile_state.zydis_bookkeeping.reset();
+    }
 }
 
 bool Recompiler::emitSideExitStubs() {
     OptimizationGuard guard(as, optimization_guard_counter);
     biscuit::GPR ripreg = Allocations::RIP();
     for (SideExit& side_exit : compile_state.side_exits) {
+        if (side_exit.label.IsBound()) {
+            continue;
+        }
+
         if (!IsValidBTypeImm(as.GetCodeBuffer().GetCursorOffset() - side_exit.branch_offset)) {
             discardSideExits();
             return false;
@@ -3242,7 +3281,7 @@ bool Recompiler::emitSideExitStubs() {
 
         as.Bind(&side_exit.label);
         u64 target = side_exit.target;
-        addi(ripreg, ripreg, target - side_exit.ripreg_value);
+        addi(ripreg, ripreg, target - side_exit.block_state.ripreg_value);
         if (compile_state.mode32) {
             zext(ripreg, ripreg, X86_SIZE_DWORD);
             target = (u32)target;
