@@ -1615,12 +1615,13 @@ void Recompiler::computeElidableZext32() {
 }
 
 bool Recompiler::elideZext32(x86_ref_e ref) {
-    if (ref < X86_REF_RAX || ref > X86_REF_R15 || compile_state.instruction_index >= compile_state.instructions.size()) {
+    const size_t index = compile_state.instruction_index + compile_state.skip_next;
+    if (ref < X86_REF_RAX || ref > X86_REF_R15 || index >= compile_state.instructions.size()) {
         return false;
     }
 
     u16 bit = 1 << (ref - X86_REF_RAX);
-    if (!(compile_state.instructions[compile_state.instruction_index].elidable_zext32 & bit)) {
+    if (!(compile_state.instructions[index].elidable_zext32 & bit)) {
         return false;
     }
 

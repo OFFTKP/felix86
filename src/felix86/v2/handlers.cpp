@@ -1050,6 +1050,159 @@ static bool is_control_or_debug(const ZydisDecodedOperand& operand) {
     return reg_class == ZYDIS_REGCLASS_CONTROL || reg_class == ZYDIS_REGCLASS_DEBUG;
 }
 
+static bool AttemptMovFusing(Recompiler& rec, Assembler& as, u64 next_rip, const ZydisDecodedOperand* mov) {
+    if (mov[0].size < 32 || g_config.paranoid || rec.isSingleStepping()) {
+        return false;
+    }
+
+    auto next = rec.getNextInstruction();
+    if (!next) {
+        return false;
+    }
+
+    auto [instruction, operands] = *next;
+    if (operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER || operands[0].reg.value != mov[0].reg.value) {
+        return false;
+    }
+
+    const auto mnemonic = instruction->mnemonic;
+    if (mnemonic != ZYDIS_MNEMONIC_NOT && rec.anyFlagNeededAfter(next_rip, flagsWritten(*instruction))) {
+        return false;
+    }
+
+    const u8 bits = mov[0].size;
+    const bool word = bits == 32;
+    biscuit::GPR dst = rec.getGPR(&mov[0], X86_SIZE_QWORD);
+    biscuit::GPR src = rec.getGPR(&mov[1], X86_SIZE_QWORD);
+    const u8 src_width = rec.knownZextWidth(mov[1]);
+    u8 width = 64;
+    const ZydisDecodedOperand* rhs = &operands[1];
+
+    switch (mnemonic) {
+    case ZYDIS_MNEMONIC_ADD:
+    case ZYDIS_MNEMONIC_SUB:
+    case ZYDIS_MNEMONIC_AND:
+    case ZYDIS_MNEMONIC_OR:
+    case ZYDIS_MNEMONIC_XOR: {
+        const bool immediate = rhs->type == ZYDIS_OPERAND_TYPE_IMMEDIATE;
+        biscuit::GPR other = x0;
+        u64 imm = 0;
+        u8 other_width;
+        if (immediate) {
+            if (word) {
+                imm = (i64)(i32)rhs->imm.value.s;
+            } else {
+                imm = rhs->imm.value.s;
+            }
+            other_width = std::bit_width(imm);
+        } else if (rhs->type == ZYDIS_OPERAND_TYPE_REGISTER) {
+            if (rhs->reg.value == mov[0].reg.value) {
+                rhs = &mov[1];
+            }
+            other = rec.getGPR(rhs, X86_SIZE_QWORD);
+            other_width = rec.knownZextWidth(*rhs);
+        } else {
+            return false;
+        }
+
+        if (other == src && (mnemonic == ZYDIS_MNEMONIC_SUB || mnemonic == ZYDIS_MNEMONIC_XOR)) {
+            dst = x0;
+            width = 8;
+            break;
+        }
+
+        switch (mnemonic) {
+        case ZYDIS_MNEMONIC_ADD:
+            if (immediate) {
+                rec.addi(dst, src, imm);
+            } else {
+                as.ADD(dst, src, other);
+            }
+            width = std::max(src_width, other_width) + 1;
+            break;
+        case ZYDIS_MNEMONIC_SUB:
+            if (immediate) {
+                rec.addi(dst, src, -imm);
+            } else {
+                as.SUB(dst, src, other);
+            }
+            break;
+        case ZYDIS_MNEMONIC_AND:
+            if (immediate) {
+                rec.andi(dst, src, imm);
+            } else {
+                as.AND(dst, src, other);
+            }
+            width = std::min(src_width, other_width);
+            break;
+        case ZYDIS_MNEMONIC_OR:
+            if (immediate) {
+                rec.ori(dst, src, imm);
+            } else {
+                as.OR(dst, src, other);
+            }
+            width = std::max(src_width, other_width);
+            break;
+        case ZYDIS_MNEMONIC_XOR:
+            if (immediate) {
+                rec.xori(dst, src, imm);
+            } else {
+                as.XOR(dst, src, other);
+            }
+            width = std::max(src_width, other_width);
+            break;
+        default:
+            UNREACHABLE();
+        }
+        break;
+    }
+    case ZYDIS_MNEMONIC_SHL:
+    case ZYDIS_MNEMONIC_SHR:
+    case ZYDIS_MNEMONIC_SAR: {
+        if (rhs->type != ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            return false;
+        }
+        const u8 count = rhs->imm.value.u & (bits - 1);
+        if (count == 0) {
+            dst = src;
+            width = src_width;
+        } else if (mnemonic == ZYDIS_MNEMONIC_SHL) {
+            as.SLLI(dst, src, count);
+            width = src_width + count;
+        } else if (mnemonic == ZYDIS_MNEMONIC_SHR) {
+            if (word) {
+                as.SRLIW(dst, src, count);
+            } else {
+                as.SRLI(dst, src, count);
+            }
+            width = std::max(0, std::min(bits, src_width) - count);
+        } else {
+            if (word) {
+                as.SRAIW(dst, src, count);
+            } else {
+                as.SRAI(dst, src, count);
+            }
+            if (src_width < bits) {
+                width = std::max(0, src_width - count);
+            }
+        }
+        break;
+    }
+    case ZYDIS_MNEMONIC_NEG:
+        as.NEG(dst, src);
+        break;
+    case ZYDIS_MNEMONIC_NOT:
+        as.NOT(dst, src);
+        break;
+    default:
+        return false;
+    }
+
+    rec.skipNext();
+    rec.setGPR(&mov[0], dst, width);
+    return true;
+}
+
 FAST_HANDLE(MOV) {
     // Thankfully, Zydis decodes CR1, CR5–7, CR9–15, DR8–15 and LOCK forms as illegal
     // So the rest that pass through are just #GP
@@ -1133,6 +1286,9 @@ FAST_HANDLE(MOV) {
                 rec.setGPR(&operands[0], rec.getGPR(&operands[0], X86_SIZE_QWORD), rec.knownZextWidth(operands[0]));
             }
         } else if (not_same && reg_reg) {
+            if (AttemptMovFusing(rec, as, rip + instruction.length, operands)) {
+                return;
+            }
             // Save a mask by doing it this way
             biscuit::GPR src = rec.getGPR(&operands[1], X86_SIZE_QWORD);
             u8 src_width = rec.knownZextWidth(operands[1]);
