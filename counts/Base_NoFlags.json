@@ -668,22 +668,19 @@
         "disassembly": "adc dx, bx"
     },
     "11da": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADD.UW          t2, rbx, zero",
-            "ADD.UW          t3, rdx, zero",
-            "ADD             ra, t3, t2",
-            "ADD             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "ADD             rdx, rdx, rbx",
+            "ADD             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "adc edx, ebx"
     },
     "4811da": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADD             ra, rdx, rbx",
-            "ADD             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "ADD             rdx, rdx, rbx",
+            "ADD             rdx, rdx, cf"
         ],
         "disassembly": "adc rdx, rbx"
     },
@@ -731,23 +728,21 @@
         "disassembly": "adc dx, [rdi]"
     },
     "1317": {
-        "instruction_count": 5,
+        "instruction_count": 4,
         "expected_asm": [
-            "LWU             t2, rdi, 0x0(0)",
-            "ADD.UW          t3, rdx, zero",
-            "ADD             ra, t3, t2",
-            "ADD             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "LWU             ra, rdi, 0x0(0)",
+            "ADD             rdx, rdx, ra",
+            "ADD             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "adc edx, [rdi]"
     },
     "481317": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
-            "LD              t2, rdi, 0x0(0)",
-            "ADD             ra, rdx, t2",
-            "ADD             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "LD              ra, rdi, 0x0(0)",
+            "ADD             rdx, rdx, ra",
+            "ADD             rdx, rdx, cf"
         ],
         "disassembly": "adc rdx, [rdi]"
     },
@@ -893,44 +888,36 @@
         "disassembly": "adc dx, 0xFFFF"
     },
     "83d201": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
-            "ADD.UW          t3, rdx, zero",
-            "ADD             ra, t3, t2",
-            "ADD             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "ADDI            rdx, rdx, 0x1(1)",
+            "ADD             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "adc edx, 0x01"
     },
     "83d2ff": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADDIW           t2, zero, 0xffffffff(-1)",
-            "ADD.UW          t3, rdx, zero",
-            "ADD             ra, t3, t2",
-            "ADD             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "ADDI            rdx, rdx, 0xffffffff(-1)",
+            "ADD             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "adc edx, 0xFFFFFFFF"
     },
     "4883d201": {
-        "instruction_count": 4,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
-            "ADD             ra, rdx, t2",
-            "ADD             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "ADDI            rdx, rdx, 0x1(1)",
+            "ADD             rdx, rdx, cf"
         ],
         "disassembly": "adc rdx, 0x01"
     },
     "4883d2ff": {
-        "instruction_count": 4,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADDIW           t2, zero, 0xffffffff(-1)",
-            "ADD             ra, rdx, t2",
-            "ADD             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "ADDI            rdx, rdx, 0xffffffff(-1)",
+            "ADD             rdx, rdx, cf"
         ],
         "disassembly": "adc rdx, 0xFFFFFFFFFFFFFFFF"
     },
@@ -1053,22 +1040,19 @@
         "disassembly": "sbb dx, bx"
     },
     "19da": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADD.UW          t2, rbx, zero",
-            "ADD.UW          t3, rdx, zero",
-            "SUB             ra, t3, t2",
-            "SUB             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "SUB             rdx, rdx, rbx",
+            "SUB             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "sbb edx, ebx"
     },
     "4819da": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
-            "SUB             ra, rdx, rbx",
-            "SUB             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "SUB             rdx, rdx, rbx",
+            "SUB             rdx, rdx, cf"
         ],
         "disassembly": "sbb rdx, rbx"
     },
@@ -1116,23 +1100,21 @@
         "disassembly": "sbb dx, [rdi]"
     },
     "1b17": {
-        "instruction_count": 5,
+        "instruction_count": 4,
         "expected_asm": [
-            "LWU             t2, rdi, 0x0(0)",
-            "ADD.UW          t3, rdx, zero",
-            "SUB             ra, t3, t2",
-            "SUB             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "LWU             ra, rdi, 0x0(0)",
+            "SUB             rdx, rdx, ra",
+            "SUB             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "sbb edx, [rdi]"
     },
     "481b17": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
-            "LD              t2, rdi, 0x0(0)",
-            "SUB             ra, rdx, t2",
-            "SUB             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "LD              ra, rdi, 0x0(0)",
+            "SUB             rdx, rdx, ra",
+            "SUB             rdx, rdx, cf"
         ],
         "disassembly": "sbb rdx, [rdi]"
     },
@@ -1278,44 +1260,36 @@
         "disassembly": "sbb dx, 0xFFFF"
     },
     "83da01": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
-            "ADD.UW          t3, rdx, zero",
-            "SUB             ra, t3, t2",
-            "SUB             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "ADDI            rdx, rdx, 0xffffffff(-1)",
+            "SUB             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "sbb edx, 0x01"
     },
     "83daff": {
-        "instruction_count": 5,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADDIW           t2, zero, 0xffffffff(-1)",
-            "ADD.UW          t3, rdx, zero",
-            "SUB             ra, t3, t2",
-            "SUB             t1, ra, cf",
-            "ADD.UW          rdx, t1, zero"
+            "ADDI            rdx, rdx, 0x1(1)",
+            "SUB             rdx, rdx, cf",
+            "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "sbb edx, 0xFFFFFFFF"
     },
     "4883da01": {
-        "instruction_count": 4,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
-            "SUB             ra, rdx, t2",
-            "SUB             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "ADDI            rdx, rdx, 0xffffffff(-1)",
+            "SUB             rdx, rdx, cf"
         ],
         "disassembly": "sbb rdx, 0x01"
     },
     "4883daff": {
-        "instruction_count": 4,
+        "instruction_count": 2,
         "expected_asm": [
-            "ADDIW           t2, zero, 0xffffffff(-1)",
-            "SUB             ra, rdx, t2",
-            "SUB             t1, ra, cf",
-            "ADDI            rdx, t1, 0x0(0)"
+            "ADDI            rdx, rdx, 0x1(1)",
+            "SUB             rdx, rdx, cf"
         ],
         "disassembly": "sbb rdx, 0xFFFFFFFFFFFFFFFF"
     },
