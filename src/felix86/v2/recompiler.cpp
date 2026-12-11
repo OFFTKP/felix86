@@ -690,7 +690,9 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     }
 
     while (compile_state.instruction_index < compile_state.instructions.size()) {
-        auto& [instruction, operands] = compile_state.instructions[compile_state.instruction_index];
+        BlockInstruction& block_instruction = compile_state.instructions[compile_state.instruction_index];
+        ZydisDecodedInstruction& instruction = block_instruction.instruction;
+        OperandArray& operands = block_instruction.operands;
 
         const bool implemented = Handlers::isImplemented(instruction.mnemonic);
         bool is_mmx = implemented && (is_mmx_operand(operands[0]) || is_mmx_operand(operands[1]));
@@ -794,7 +796,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         // the dirty bit will not be cleared which would happen if we did it after it compiled
         // We don't clear it from the dirty_upper_gprs array, because that's the signal state that
         // needs to keep it as dirty in case we fault in this instruction
-        compile_state.block_state.dirty_upper_gprs &= ~compile_state.full_gpr_writes[compile_state.instruction_index];
+        compile_state.block_state.dirty_upper_gprs &= ~block_instruction.full_gpr_writes;
         compileInstruction(instruction, operands, rip);
 
         rip += instruction.length + invlpg_data_size(instruction, operands, rip);
@@ -809,7 +811,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         compile_state.instruction_index += 1;
 
         if (compile_state.skip_next) {
-            u8 skipped_length = compile_state.instructions[compile_state.instruction_index].first.length;
+            u8 skipped_length = compile_state.instructions[compile_state.instruction_index].instruction.length;
             ASSERT(skipped_length <= 15);
             compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = skipped_length;
             compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = 0;
@@ -863,8 +865,8 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 
 std::optional<std::pair<ZydisDecodedInstruction*, ZydisDecodedOperand*>> Recompiler::getNextInstruction() {
     if (compile_state.instruction_index + 1 < compile_state.instructions.size()) {
-        auto& [instruction, operands] = compile_state.instructions[compile_state.instruction_index + 1];
-        return std::make_pair(&instruction, operands);
+        BlockInstruction& next = compile_state.instructions[compile_state.instruction_index + 1];
+        return std::make_pair(&next.instruction, next.operands);
     } else {
         return std::nullopt;
     }
@@ -1555,16 +1557,15 @@ void Recompiler::markGPRJoin(x86_ref_e ref, u8 old_width) {
 }
 
 void Recompiler::computeElidableZext32() {
-    const size_t count = compile_state.instructions.size();
-    compile_state.elidable_zext32.assign(count, 0);
-    compile_state.full_gpr_writes.assign(count, 0xFFFF);
     if (g_config.paranoid) {
         return;
     }
 
     u16 upper_live = 0xFFFF;
-    for (size_t i = count; i-- > 0;) {
-        auto& [instruction, operands] = compile_state.instructions[i];
+    for (size_t i = compile_state.instructions.size(); i-- > 0;) {
+        BlockInstruction& block_instruction = compile_state.instructions[i];
+        const ZydisDecodedInstruction& instruction = block_instruction.instruction;
+        const OperandArray& operands = block_instruction.operands;
         if (!readsOnlyLowHalfOf32BitOperands(instruction, operands)) {
             upper_live = 0xFFFF;
             continue;
@@ -1607,19 +1608,19 @@ void Recompiler::computeElidableZext32() {
             }
         }
 
-        compile_state.elidable_zext32[i] = defs32 & ~upper_live;
-        compile_state.full_gpr_writes[i] = defs;
+        block_instruction.elidable_zext32 = defs32 & ~upper_live;
+        block_instruction.full_gpr_writes = defs;
         upper_live = (upper_live & ~defs) | uses;
     }
 }
 
 bool Recompiler::elideZext32(x86_ref_e ref) {
-    if (ref < X86_REF_RAX || ref > X86_REF_R15 || compile_state.instruction_index >= compile_state.elidable_zext32.size()) {
+    if (ref < X86_REF_RAX || ref > X86_REF_R15 || compile_state.instruction_index >= compile_state.instructions.size()) {
         return false;
     }
 
     u16 bit = 1 << (ref - X86_REF_RAX);
-    if (!(compile_state.elidable_zext32[compile_state.instruction_index] & bit)) {
+    if (!(compile_state.instructions[compile_state.instruction_index].elidable_zext32 & bit)) {
         return false;
     }
 
@@ -2413,8 +2414,8 @@ u32 Recompiler::scanLandingBlock(ThreadState* state, u64 initial_rip, u64 rip_ah
         if (jump_to_self) {
             // Jump to self, we already decoded the instructions
             ASSERT(i < compile_state.instructions.size());
-            instruction_ahead = compile_state.instructions[i].first;
-            operands_ahead = compile_state.instructions[i].second;
+            instruction_ahead = compile_state.instructions[i].instruction;
+            operands_ahead = compile_state.instructions[i].operands;
             mnemonic = instruction_ahead.mnemonic;
         } else {
             mnemonic = decode(rip_ahead, instruction_ahead, nullptr, true);
@@ -2511,7 +2512,13 @@ bool Recompiler::scanAhead(u64 rip) {
     u64 initial_rip = rip;
     u64 lowest_rip_write = UINT64_MAX;
     compile_state.instructions.clear();
-    std::vector<FlagAccessData::ScanAccess> scan_entries;
+    struct ScanAccess {
+        size_t index;
+        ZydisAccessedFlagsMask flags_used;
+        ZydisAccessedFlagsMask flags_changed;
+        ZydisAccessedFlagsMask flags_live_out = 0;
+    };
+    std::vector<ScanAccess> scan_entries;
     bool decode_failed = false;
     int instrs_left = scan_ahead_budget;
     bool saw_x87_or_mmx = false;
@@ -2532,7 +2539,11 @@ bool Recompiler::scanAhead(u64 rip) {
         }
 
         compile_state.instructions.push_back({});
-        auto& [instruction, operands] = compile_state.instructions.back();
+        const size_t index = compile_state.instructions.size() - 1;
+        BlockInstruction& block_instruction = compile_state.instructions.back();
+        ZydisDecodedInstruction& instruction = block_instruction.instruction;
+        OperandArray& operands = block_instruction.operands;
+        block_instruction.rip = rip;
         ZydisMnemonic mnemonic = decode(rip, instruction, operands, true);
         if (side_exit_count > 0 && (mnemonic == ZYDIS_MNEMONIC_INVALID || !canCompileSpeculatively(instruction, operands))) {
             // Also stop speculatively compiling on weird or invalid instructions as we may be compiling garbage
@@ -2602,7 +2613,7 @@ bool Recompiler::scanAhead(u64 rip) {
             if (is_call || is_ret) {
                 // Pretend that the call/ret changes the flags so that we don't calculate the flags
                 // This is most often the case so it's a good optimization.
-                scan_entries.push_back({.rip = rip, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
+                scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
                 break;
             }
         }
@@ -2610,7 +2621,7 @@ bool Recompiler::scanAhead(u64 rip) {
         if (instruction.mnemonic == ZYDIS_MNEMONIC_INVLPG) {
             // Don't calculate any flags
             if (!g_config.paranoid) {
-                scan_entries.push_back({.rip = rip, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
+                scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
             }
             if (is_guest_exit) {
                 break;
@@ -2634,7 +2645,7 @@ bool Recompiler::scanAhead(u64 rip) {
             if (!passthrough) {
                 flags_changed |= changed & ALL_CPUFLAGS;
             }
-            scan_entries.push_back({.rip = rip, .flags_used = flags_used, .flags_changed = flags_changed});
+            scan_entries.push_back({.index = index, .flags_used = flags_used, .flags_changed = flags_changed});
         }
 
         if (too_big) {
@@ -2643,7 +2654,7 @@ bool Recompiler::scanAhead(u64 rip) {
                 // This way if current_block_big == true we know that it doesn't end in a block-ending instruction
                 compile_state.block_big = false;
             } else {
-                // Similar to jumps, all flags will be calculated as the flag_access array ends
+                // Similar to jumps, all flags will be calculated as the scanned instructions end here
                 compile_state.block_big = true;
                 break;
             }
@@ -2687,7 +2698,7 @@ bool Recompiler::scanAhead(u64 rip) {
                             u32 thrashed_true = scanLandingBlock(state, initial_rip, rip_ahead_true, scan_ahead_depth, instrs_left);
                             state->scan_ahead_address = 0;
                             state->in_scan_ahead = false;
-                            ASSERT(!scan_entries.empty() && scan_entries.back().rip == rip);
+                            ASSERT(!scan_entries.empty() && scan_entries.back().index == index);
                             scan_entries.back().flags_live_out = ALL_CPUFLAGS & ~thrashed_true;
                             extend_block = true;
                         } else {
@@ -2707,7 +2718,7 @@ bool Recompiler::scanAhead(u64 rip) {
                     // If the JCC actually uses the flag, that's fine because the flag access will be after the usage
                     // so the instruction handler will emit that flag
                     if (!extend_block) {
-                        scan_entries.push_back({.rip = rip, .flags_used = 0, .flags_changed = (thrashed_ahead & ALL_CPUFLAGS)});
+                        scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = (thrashed_ahead & ALL_CPUFLAGS)});
                     }
                 } else {
                     // The scan ahead faulted
@@ -2732,7 +2743,22 @@ bool Recompiler::scanAhead(u64 rip) {
         rip += instruction.length;
     }
 
-    compile_state.flag_access = FlagAccessData(scan_entries);
+    ZydisAccessedFlagsMask live = ALL_CPUFLAGS;
+    size_t remaining = scan_entries.size();
+    for (size_t i = compile_state.instructions.size(); i-- > 0;) {
+        BlockInstruction& block_instruction = compile_state.instructions[i];
+        block_instruction.flags_needed = live;
+        block_instruction.flags_needed_after = ALL_CPUFLAGS;
+        while (remaining > 0 && scan_entries[remaining - 1].index == i) {
+            const ScanAccess& access = scan_entries[--remaining];
+            const ZydisAccessedFlagsMask after = live | access.flags_live_out;
+            live = (after & ~access.flags_changed) | access.flags_used;
+            block_instruction.flags_needed_after = after;
+        }
+    }
+
+    ASSERT(remaining == 0);
+
     return !decode_failed;
 }
 
@@ -2768,7 +2794,10 @@ bool Recompiler::shouldEmitFlag(u64 rip, x86_ref_e ref) {
         break;
     }
 
-    return compile_state.flag_access.getFlagsNeeded(rip, mask) != 0;
+    ASSERT(compile_state.instruction_index < compile_state.instructions.size());
+    const BlockInstruction& current = compile_state.instructions[compile_state.instruction_index];
+    ASSERT(current.rip == rip);
+    return (current.flags_needed & mask) != 0;
 }
 
 bool Recompiler::anyFlagNeededAfter(u64 rip, ZydisAccessedFlagsMask mask) {
@@ -2778,7 +2807,10 @@ bool Recompiler::anyFlagNeededAfter(u64 rip, ZydisAccessedFlagsMask mask) {
         return false;
     }
 
-    return compile_state.flag_access.getFlagsNeededAfterInstruction(rip, mask) != 0;
+    ASSERT(compile_state.instruction_index + 1 < compile_state.instructions.size());
+    const BlockInstruction& next = compile_state.instructions[compile_state.instruction_index + 1];
+    ASSERT(next.rip == rip);
+    return (next.flags_needed_after & mask) != 0;
 }
 
 void Recompiler::updateOverflowSub(biscuit::GPR lhs, biscuit::GPR rhs, biscuit::GPR result, x86_size_e size_e) {

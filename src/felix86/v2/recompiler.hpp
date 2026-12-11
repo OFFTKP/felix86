@@ -180,14 +180,13 @@ struct CompileState {
 
     ScratchAllocator scratches;
 
-    std::vector<InstructionData> instructions;
+    std::vector<BlockInstruction> instructions;
     ZydisDecodedInstruction* instruction{};
     ZydisDecodedOperand* operands{};
     u64 rip{};
     u64 instruction_index = 0;
     bool instruction_on_stack = false;
     bool block_big = false;
-    FlagAccessData flag_access{};
     u64 block_start_rip = 0;
     u64 block_start = 0;
     bool block_self_validating = false;
@@ -202,8 +201,6 @@ struct CompileState {
     std::vector<LinkSite> link_sites;
     std::vector<TranslationSize> translation_sizes;
     std::vector<u16> dirty_upper_gprs;
-    std::vector<u16> elidable_zext32;
-    std::vector<u16> full_gpr_writes;
     bool self_validating = false;
     bool track_smc = false;
     std::vector<u32> smc_trackers;
