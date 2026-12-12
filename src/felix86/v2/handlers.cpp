@@ -370,8 +370,8 @@ static biscuit::GPR getCompareGPR(Recompiler& rec, ZydisDecodedOperand* operand)
     return rec.getGPR(operand);
 }
 
-static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands, ZydisMnemonic flag_mnemonic, const FusedJcc& fused,
-                             biscuit::GPR& lhs, biscuit::GPR& rhs) {
+static std::optional<i32> getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands, ZydisMnemonic flag_mnemonic,
+                                           const FusedJcc& fused, biscuit::GPR& lhs, biscuit::GPR& rhs, bool allow_imm = false) {
     bool is_test = flag_mnemonic == ZYDIS_MNEMONIC_TEST;
     bool is_inc = flag_mnemonic == ZYDIS_MNEMONIC_INC;
     bool is_add = flag_mnemonic == ZYDIS_MNEMONIC_ADD;
@@ -481,6 +481,12 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
             u64 imm = is_signed ? rec.sextImmediate(operands[1].imm.value.u, operands[0].size)
                                 : rec.zextImmediate(operands[1].imm.value.u, operands[0].size);
             if (imm != 0) {
+                if (allow_imm && flag_mnemonic == ZYDIS_MNEMONIC_CMP) {
+                    const u64 adjusted_imm = fused.swap ? imm + 1 : imm;
+                    if ((is_signed || adjusted_imm != 0) && IsValidSigned12BitImm((i64)adjusted_imm)) {
+                        return (i32)adjusted_imm;
+                    }
+                }
                 rhs = rec.scratch();
                 as.LI(rhs, imm);
             }
@@ -506,6 +512,7 @@ static void getFusedOperands(Recompiler& rec, Assembler& as, ZydisDecodedOperand
     if (fused.swap) {
         std::swap(lhs, rhs);
     }
+    return std::nullopt;
 }
 
 static ZydisAccessedFlagsMask flagsWritten(const ZydisDecodedInstruction& instruction) {
@@ -702,7 +709,7 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     biscuit::GPR cond = rec.scratch();
     biscuit::GPR lhs;
     biscuit::GPR rhs;
-    getFusedOperands(rec, as, operands, mnemonic, *fused, lhs, rhs);
+    const auto imm = getFusedOperands(rec, as, operands, mnemonic, *fused, lhs, rhs, true);
 
     if (!consumer->is_cmov && next_operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && rec.zydisToSize(next_operands[0].reg.value) == X86_SIZE_BYTE) {
         if (rec.knownZextWidth(next_operands[0]) == 8) {
@@ -728,15 +735,27 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     case BranchCond::LT:
     case BranchCond::GE: {
         inverted = fused->cond == BranchCond::GE;
-        as.SLT(cond, lhs, rhs);
+        if (imm) {
+            as.SLTI(cond, lhs, *imm);
+        } else {
+            as.SLT(cond, lhs, rhs);
+        }
         break;
     }
     case BranchCond::LTU:
     case BranchCond::GEU: {
         inverted = fused->cond == BranchCond::GEU;
-        as.SLTU(cond, lhs, rhs);
+        if (imm) {
+            as.SLTIU(cond, lhs, *imm);
+        } else {
+            as.SLTU(cond, lhs, rhs);
+        }
         break;
     }
+    }
+
+    if (imm && fused->swap) {
+        inverted = !inverted;
     }
 
     if (!consumer->is_cmov) {
