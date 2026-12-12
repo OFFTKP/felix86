@@ -159,12 +159,12 @@
         "disassembly": "add dx, bx"
     },
     "01da": {
-        "instruction_count": 21,
+        "instruction_count": 20,
         "expected_asm": [
             "ADD             ra, rdx, rbx",
+            "ADD.UW          ra, ra, zero",
             "ADD.UW          t1, rdx, zero",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t1",
+            "SLTU            cf, ra, t1",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
@@ -174,14 +174,13 @@
             "ANDI            t3, rdx, 0xf(15)",
             "SLTU            t2, t2, t3",
             "SB              t2, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t2, rdx, ra",
             "XOR             of, rbx, ra",
             "AND             of, of, t2",
             "BEXTI           of, of, 0x1f(31)",
-            "ADD.UW          rdx, ra, zero"
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "add edx, ebx"
     },
@@ -303,13 +302,13 @@
         "disassembly": "add dx, [rdi]"
     },
     "0317": {
-        "instruction_count": 22,
+        "instruction_count": 21,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
             "ADD             ra, rdx, t1",
+            "ADD.UW          ra, ra, zero",
             "ADD.UW          t2, rdx, zero",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t2",
+            "SLTU            cf, ra, t2",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -319,14 +318,13 @@
             "ANDI            t4, rdx, 0xf(15)",
             "SLTU            t3, t3, t4",
             "SB              t3, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t3, rdx, ra",
             "XOR             of, t1, ra",
             "AND             of, of, t3",
             "BEXTI           of, of, 0x1f(31)",
-            "ADD.UW          rdx, ra, zero"
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "add edx, [rdi]"
     },
@@ -440,12 +438,12 @@
         "disassembly": "add [rdi], dx"
     },
     "0117": {
-        "instruction_count": 21,
+        "instruction_count": 20,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
             "ADD             ra, t1, rdx",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t1",
+            "ADD.UW          ra, ra, zero",
+            "SLTU            cf, ra, t1",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
@@ -455,8 +453,7 @@
             "ANDI            t3, t1, 0xf(15)",
             "SLTU            t2, t2, t3",
             "SB              t2, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t2, t1, ra",
             "XOR             of, rdx, ra",
@@ -679,13 +676,13 @@
         "disassembly": "add dx, 0xFFFF"
     },
     "83c201": {
-        "instruction_count": 22,
+        "instruction_count": 21,
         "expected_asm": [
             "ADDIW           t1, zero, 0x1(1)",
             "ADD             ra, rdx, t1",
+            "ADD.UW          ra, ra, zero",
             "ADD.UW          t2, rdx, zero",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t2",
+            "SLTU            cf, ra, t2",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -695,25 +692,24 @@
             "ANDI            t4, rdx, 0xf(15)",
             "SLTU            t3, t3, t4",
             "SB              t3, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t3, rdx, ra",
             "XOR             of, t1, ra",
             "AND             of, of, t3",
             "BEXTI           of, of, 0x1f(31)",
-            "ADD.UW          rdx, ra, zero"
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "add edx, 0x01"
     },
     "83c2ff": {
-        "instruction_count": 22,
+        "instruction_count": 21,
         "expected_asm": [
             "ADDIW           t1, zero, 0xffffffff(-1)",
             "ADD             ra, rdx, t1",
+            "ADD.UW          ra, ra, zero",
             "ADD.UW          t2, rdx, zero",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t2",
+            "SLTU            cf, ra, t2",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -723,14 +719,13 @@
             "ANDI            t4, rdx, 0xf(15)",
             "SLTU            t3, t3, t4",
             "SB              t3, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t3, rdx, ra",
             "XOR             of, t1, ra",
             "AND             of, of, t3",
             "BEXTI           of, of, 0x1f(31)",
-            "ADD.UW          rdx, ra, zero"
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "add edx, 0xFFFFFFFF"
     },
@@ -839,13 +834,13 @@
         "disassembly": "add word ptr [rdi], 0x01"
     },
     "830701": {
-        "instruction_count": 22,
+        "instruction_count": 21,
         "expected_asm": [
             "ADDIW           t1, zero, 0x1(1)",
             "LWU             t2, rdi, 0x0(0)",
             "ADD             ra, t2, t1",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t2",
+            "ADD.UW          ra, ra, zero",
+            "SLTU            cf, ra, t2",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -855,8 +850,7 @@
             "ANDI            t4, t2, 0xf(15)",
             "SLTU            t3, t3, t4",
             "SB              t3, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t3, t2, ra",
             "XOR             of, t1, ra",
@@ -4177,6 +4171,8 @@
             "ANDI            ra, rbx, 0xff(255)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -4184,9 +4180,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "or dl, bl"
     },
@@ -4197,6 +4191,8 @@
             "ANDI            ra, ra, 0xff(255)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -4204,9 +4200,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "or dl, bh"
     },
@@ -4217,6 +4211,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -4225,9 +4221,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "or dh, bl"
     },
@@ -4239,6 +4233,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -4247,9 +4243,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "or dh, bh"
     },
@@ -4259,6 +4253,8 @@
             "ZEXT.H          ra, rbx",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -4266,9 +4262,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "or dx, bx"
     },
@@ -4278,15 +4272,15 @@
             "OR              rdx, rdx, rbx",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "or edx, ebx"
     },
@@ -4295,15 +4289,15 @@
         "expected_asm": [
             "OR              rdx, rdx, rbx",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "or rdx, rbx"
     },
@@ -4313,6 +4307,8 @@
             "LBU             ra, rdi, 0x0(0)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -4320,9 +4316,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "or dl, [rdi]"
     },
@@ -4333,6 +4327,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -4341,9 +4337,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "or dh, [rdi]"
     },
@@ -4353,6 +4347,8 @@
             "LHU             ra, rdi, 0x0(0)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -4360,9 +4356,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "or dx, [rdi]"
     },
@@ -4373,15 +4367,15 @@
             "OR              rdx, rdx, ra",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "or edx, [rdi]"
     },
@@ -4391,15 +4385,15 @@
             "LD              ra, rdi, 0x0(0)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "or rdx, [rdi]"
     },
@@ -4508,6 +4502,8 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -4515,9 +4511,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "or dl, 0x01"
     },
@@ -4526,6 +4520,8 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0xff(255)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -4533,9 +4529,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "or dl, 0xFF"
     },
@@ -4544,6 +4538,8 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0x100(256)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            t1, ra, 0xff(255)",
             "CPOPW           t1, t1",
@@ -4552,9 +4548,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, ra, 0x7(7)"
         ],
         "disassembly": "or dh, 0x01"
     },
@@ -4565,6 +4559,8 @@
             "ADDIW           ra, ra, 0xffffff00(-256)",
             "OR              rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            t1, ra, 0xff(255)",
             "CPOPW           t1, t1",
@@ -4573,9 +4569,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, ra, 0x7(7)"
         ],
         "disassembly": "or dh, 0xFF"
     },
@@ -4584,6 +4578,8 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -4591,9 +4587,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "or dx, 0x01"
     },
@@ -4603,6 +4597,8 @@
             "LUI             ra, 0xffff0(1048560)",
             "ORN             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -4610,9 +4606,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "or dx, 0xFFFF"
     },
@@ -4622,15 +4616,15 @@
             "ORI             rdx, rdx, 0x1(1)",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "or edx, 0x01"
     },
@@ -4640,15 +4634,15 @@
             "ORI             rdx, rdx, 0xffffffff(-1)",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "or edx, 0xFFFFFFFF"
     },
@@ -4657,15 +4651,15 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "or rdx, 0x01"
     },
@@ -4674,15 +4668,15 @@
         "expected_asm": [
             "ORI             rdx, rdx, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "or rdx, 0xFFFFFFFFFFFFFFFF"
     },
@@ -4885,40 +4879,37 @@
         "disassembly": "and dx, bx"
     },
     "21da": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADD.UW          t1, rbx, zero",
-            "AND             ra, rdx, t1",
+            "AND             rdx, rdx, rbx",
+            "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "and edx, ebx"
     },
     "4821da": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
-            "AND             ra, rdx, rbx",
+            "AND             rdx, rdx, rbx",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t1, ra, 0xff(255)",
-            "CPOPW           t1, t1",
-            "ANDI            t1, t1, 0x1(1)",
-            "XORI            t1, t1, 0x1(1)",
-            "SB              t1, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "and rdx, rbx"
     },
@@ -4993,41 +4984,38 @@
         "disassembly": "and dx, [rdi]"
     },
     "2317": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "AND             ra, rdx, t1",
+            "LWU             ra, rdi, 0x0(0)",
+            "AND             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "and edx, [rdi]"
     },
     "482317": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "LD              t1, rdi, 0x0(0)",
-            "AND             ra, rdx, t1",
+            "LD              ra, rdi, 0x0(0)",
+            "AND             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "and rdx, [rdi]"
     },
@@ -5276,81 +5264,69 @@
         "disassembly": "and dx, 0xFFFF"
     },
     "83e201": {
-        "instruction_count": 14,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
-            "AND             ra, rdx, t1",
+            "ANDI            rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "and edx, 0x01"
     },
     "83e2ff": {
-        "instruction_count": 15,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "ADD.UW          t2, rdx, zero",
-            "AND             ra, t2, t1",
+            "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "and edx, 0xFFFFFFFF"
     },
     "4883e201": {
-        "instruction_count": 13,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
-            "AND             ra, rdx, t1",
+            "ANDI            rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "and rdx, 0x01"
     },
     "4883e2ff": {
-        "instruction_count": 13,
+        "instruction_count": 10,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "AND             ra, rdx, t1",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)",
             "SB              zero, state, 0x2da(730)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ANDI            ra, rdx, 0xff(255)",
+            "CPOPW           ra, ra",
+            "ANDI            ra, ra, 0x1(1)",
+            "XORI            ra, ra, 0x1(1)",
+            "SB              ra, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "and rdx, 0xFFFFFFFFFFFFFFFF"
     },
@@ -5443,6 +5419,8 @@
             "ANDI            ra, rbx, 0xff(255)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -5450,9 +5428,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "xor dl, bl"
     },
@@ -5463,6 +5439,8 @@
             "ANDI            ra, ra, 0xff(255)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -5470,9 +5448,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "xor dl, bh"
     },
@@ -5483,6 +5459,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -5491,9 +5469,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "xor dh, bl"
     },
@@ -5505,6 +5481,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -5513,9 +5491,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "xor dh, bh"
     },
@@ -5525,6 +5501,8 @@
             "ZEXT.H          ra, rbx",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -5532,9 +5510,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "xor dx, bx"
     },
@@ -5544,15 +5520,15 @@
             "XOR             rdx, rdx, rbx",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "xor edx, ebx"
     },
@@ -5561,15 +5537,15 @@
         "expected_asm": [
             "XOR             rdx, rdx, rbx",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "xor rdx, rbx"
     },
@@ -5579,6 +5555,8 @@
             "LBU             ra, rdi, 0x0(0)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -5586,9 +5564,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "xor dl, [rdi]"
     },
@@ -5599,6 +5575,8 @@
             "SLLI            ra, ra, 0x8(8)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
@@ -5607,9 +5585,7 @@
             "SB              t2, state, 0x2d9(729)",
             "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, t1, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, t1, 0x7(7)"
         ],
         "disassembly": "xor dh, [rdi]"
     },
@@ -5619,6 +5595,8 @@
             "LHU             ra, rdi, 0x0(0)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
@@ -5626,9 +5604,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "xor dx, [rdi]"
     },
@@ -5639,15 +5615,15 @@
             "XOR             rdx, rdx, ra",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "xor edx, [rdi]"
     },
@@ -5657,15 +5633,15 @@
             "LD              ra, rdi, 0x0(0)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "xor rdx, [rdi]"
     },
@@ -5774,6 +5750,8 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -5781,9 +5759,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "xor dl, 0x01"
     },
@@ -5792,6 +5768,8 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0xff(255)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -5799,9 +5777,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ANDI            zf, rdx, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0x7(7)"
         ],
         "disassembly": "xor dl, 0xFF"
     },
@@ -5810,6 +5786,8 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0x100(256)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            t1, ra, 0xff(255)",
             "CPOPW           t1, t1",
@@ -5818,9 +5796,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, ra, 0x7(7)"
         ],
         "disassembly": "xor dh, 0x01"
     },
@@ -5831,6 +5807,8 @@
             "ADDIW           ra, ra, 0xffffff00(-256)",
             "XOR             rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            t1, ra, 0xff(255)",
             "CPOPW           t1, t1",
@@ -5839,9 +5817,7 @@
             "SB              t1, state, 0x2d9(729)",
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, ra, 0x7(7)"
         ],
         "disassembly": "xor dh, 0xFF"
     },
@@ -5850,6 +5826,8 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -5857,9 +5835,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "xor dx, 0x01"
     },
@@ -5869,6 +5845,8 @@
             "LUI             ra, 0xffff0(1048560)",
             "XNOR            rdx, rdx, ra",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
@@ -5876,9 +5854,7 @@
             "SB              ra, state, 0x2d9(729)",
             "ZEXT.H          zf, rdx",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, rdx, 0xf(15)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "BEXTI           sf, rdx, 0xf(15)"
         ],
         "disassembly": "xor dx, 0xFFFF"
     },
@@ -5888,15 +5864,15 @@
             "XORI            rdx, rdx, 0x1(1)",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "xor edx, 0x01"
     },
@@ -5906,15 +5882,15 @@
             "XORI            rdx, rdx, 0xffffffff(-1)",
             "ADD.UW          rdx, rdx, zero",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLIW           sf, rdx, 0x1f(31)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLIW           sf, rdx, 0x1f(31)"
         ],
         "disassembly": "xor edx, 0xFFFFFFFF"
     },
@@ -5923,15 +5899,15 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0x1(1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "xor rdx, 0x01"
     },
@@ -5940,15 +5916,15 @@
         "expected_asm": [
             "XORI            rdx, rdx, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
+            "ADDIW           of, zero, 0x0(0)",
+            "SB              zero, state, 0x2da(730)",
             "ANDI            ra, rdx, 0xff(255)",
             "CPOPW           ra, ra",
             "ANDI            ra, ra, 0x1(1)",
             "XORI            ra, ra, 0x1(1)",
             "SB              ra, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
-            "SRLI            sf, rdx, 0x3f(63)",
-            "ADDIW           of, zero, 0x0(0)",
-            "SB              zero, state, 0x2da(730)"
+            "SRLI            sf, rdx, 0x3f(63)"
         ],
         "disassembly": "xor rdx, 0xFFFFFFFFFFFFFFFF"
     },
@@ -6032,11 +6008,10 @@
         "disassembly": "xor qword ptr [rdi], 0x01"
     },
     "d0e2": {
-        "instruction_count": 18,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6046,9 +6021,7 @@
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "ANDI            t2, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, t2"
@@ -6056,12 +6029,11 @@
         "disassembly": "shl dl, 0x01"
     },
     "d0e6": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6071,9 +6043,7 @@
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "ANDI            t2, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -6083,11 +6053,10 @@
         "disassembly": "shl dh, 0x01"
     },
     "66d1e2": {
-        "instruction_count": 19,
+        "instruction_count": 16,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
-            "SRLI            cf, t1, 0xf(15)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0xf(15)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6097,9 +6066,7 @@
             "ZEXT.H          zf, ra",
             "SLTIU           zf, zf, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            of, ra, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "ZEXT.H          t2, ra",
             "LUI             t3, 0xffff0(1048560)",
             "AND             rdx, rdx, t3",
@@ -6108,10 +6075,9 @@
         "disassembly": "shl dx, 0x01"
     },
     "d1e2": {
-        "instruction_count": 15,
+        "instruction_count": 12,
         "expected_asm": [
-            "SRLI            cf, rdx, 0x1f(31)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, rdx, 0x1f(31)",
             "SLLI            rdx, rdx, 0x1(1)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
@@ -6121,18 +6087,15 @@
             "ADD.UW          zf, rdx, zero",
             "SLTIU           zf, zf, 0x1(1)",
             "SRLIW           sf, rdx, 0x1f(31)",
-            "SRLI            of, rdx, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "ADD.UW          rdx, rdx, zero"
         ],
         "disassembly": "shl edx, 0x01"
     },
     "48d1e2": {
-        "instruction_count": 13,
+        "instruction_count": 10,
         "expected_asm": [
-            "SRLI            cf, rdx, 0x3f(63)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, rdx, 0x3f(63)",
             "SLLI            rdx, rdx, 0x1(1)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
@@ -6141,18 +6104,15 @@
             "SB              t1, state, 0x2d9(729)",
             "SLTIU           zf, rdx, 0x1(1)",
             "SRLI            sf, rdx, 0x3f(63)",
-            "SRLI            of, rdx, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf"
+            "XOR             of, sf, cf"
         ],
         "disassembly": "shl rdx, 0x01"
     },
     "c0e23f": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
-            "SRLI            cf, t1, 0x29(41)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x29(41)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6169,12 +6129,11 @@
         "disassembly": "shl dl, 0x3F"
     },
     "c0e63f": {
-        "instruction_count": 18,
+        "instruction_count": 17,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
-            "SRLI            cf, t1, 0x29(41)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x29(41)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6193,11 +6152,10 @@
         "disassembly": "shl dh, 0x3F"
     },
     "66c1e23f": {
-        "instruction_count": 16,
+        "instruction_count": 15,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
-            "SRLI            cf, t1, 0x31(49)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x31(49)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6215,10 +6173,9 @@
         "disassembly": "shl dx, 0x3F"
     },
     "c1e23f": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
-            "SRLI            cf, rdx, 0x1(1)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, rdx, 0x1(1)",
             "SLLI            rdx, rdx, 0x1f(31)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
@@ -6233,10 +6190,9 @@
         "disassembly": "shl edx, 0x3F"
     },
     "48c1e23f": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
-            "SRLI            cf, rdx, 0x1(1)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, rdx, 0x1(1)",
             "SLLI            rdx, rdx, 0x3f(63)",
             "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
@@ -6249,13 +6205,13 @@
         "disassembly": "shl rdx, 0x3F"
     },
     "d2e2": {
-        "instruction_count": 23,
+        "instruction_count": 20,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6266,11 +6222,8 @@
             "BEXTI           sf, ra, 0x7(7)",
             "ADDIW           cf, zero, 0x8(8)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "ANDI            t4, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, t4"
@@ -6278,14 +6231,14 @@
         "disassembly": "shl dl, cl"
     },
     "d2e6": {
-        "instruction_count": 26,
+        "instruction_count": 23,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6296,11 +6249,8 @@
             "BEXTI           sf, ra, 0x7(7)",
             "ADDIW           cf, zero, 0x8(8)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "ANDI            t4, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -6310,13 +6260,13 @@
         "disassembly": "shl dh, cl"
     },
     "66d3e2": {
-        "instruction_count": 24,
+        "instruction_count": 21,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6327,11 +6277,8 @@
             "BEXTI           sf, ra, 0xf(15)",
             "ADDIW           cf, zero, 0x10(16)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "ZEXT.H          t4, ra",
             "LUI             t5, 0xffff0(1048560)",
             "AND             rdx, rdx, t5",
@@ -6340,13 +6287,13 @@
         "disassembly": "shl dx, cl"
     },
     "d3e2": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "ADD.UW          t1, rdx, zero",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6357,22 +6304,19 @@
             "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           cf, zero, 0x20(32)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "ADD.UW          rdx, ra, zero"
         ],
         "disassembly": "shl edx, cl"
     },
     "48d3e2": {
-        "instruction_count": 19,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rcx, 0xff(255)",
             "ANDI            t2, t1, 0x3f(63)",
             "SLL             ra, rdx, t2",
-            "BEQ             t2, zero, 0x3c(60)",
+            "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -6380,23 +6324,18 @@
             "SB              t3, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
-            "ADDIW           cf, zero, 0x40(64)",
-            "SUB             cf, cf, t2",
-            "SRL             cf, rdx, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "SUB             cf, zero, t2",
+            "BEXT            cf, rdx, cf",
+            "XOR             of, sf, cf",
             "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "shl rdx, cl"
     },
     "d027": {
-        "instruction_count": 16,
+        "instruction_count": 13,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6406,19 +6345,16 @@
             "ANDI            zf, ra, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl byte ptr [rdi], 0x01"
     },
     "66d127": {
-        "instruction_count": 16,
+        "instruction_count": 13,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0xf(15)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0xf(15)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6428,19 +6364,16 @@
             "ZEXT.H          zf, ra",
             "SLTIU           zf, zf, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            of, ra, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl word ptr [rdi], 0x01"
     },
     "d127": {
-        "instruction_count": 16,
+        "instruction_count": 13,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x1f(31)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x1f(31)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6450,19 +6383,16 @@
             "ADD.UW          zf, ra, zero",
             "SLTIU           zf, zf, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            of, ra, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl dword ptr [rdi], 0x01"
     },
     "48d127": {
-        "instruction_count": 15,
+        "instruction_count": 12,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x3f(63)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x3f(63)",
             "SLLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6471,19 +6401,16 @@
             "SB              t2, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            of, ra, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "XOR             of, sf, cf",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl qword ptr [rdi], 0x01"
     },
     "c0273f": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x29(41)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x29(41)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6498,11 +6425,10 @@
         "disassembly": "shl byte ptr [rdi], 0x3F"
     },
     "66c1273f": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x31(49)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x31(49)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6517,11 +6443,10 @@
         "disassembly": "shl word ptr [rdi], 0x3F"
     },
     "c1273f": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x1(1)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x1(1)",
             "SLLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6536,11 +6461,10 @@
         "disassembly": "shl dword ptr [rdi], 0x3F"
     },
     "48c1273f": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
-            "SRLI            cf, t1, 0x1(1)",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXTI           cf, t1, 0x1(1)",
             "SLLI            ra, t1, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -6554,13 +6478,13 @@
         "disassembly": "shl qword ptr [rdi], 0x3F"
     },
     "d227": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6571,23 +6495,20 @@
             "BEXTI           sf, ra, 0x7(7)",
             "ADDIW           cf, zero, 0x8(8)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl byte ptr [rdi], cl"
     },
     "66d327": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6598,23 +6519,20 @@
             "BEXTI           sf, ra, 0xf(15)",
             "ADDIW           cf, zero, 0x10(16)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl word ptr [rdi], cl"
     },
     "d327": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x40(64)",
+            "BEQ             t3, zero, 0x34(52)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6625,23 +6543,20 @@
             "SRLIW           sf, ra, 0x1f(31)",
             "ADDIW           cf, zero, 0x20(32)",
             "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl dword ptr [rdi], cl"
     },
     "48d327": {
-        "instruction_count": 20,
+        "instruction_count": 16,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x3f(63)",
             "SLL             ra, t1, t3",
-            "BEQ             t3, zero, 0x3c(60)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -6649,57 +6564,47 @@
             "SB              t4, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
-            "ADDIW           cf, zero, 0x40(64)",
-            "SUB             cf, cf, t3",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, ra, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
-            "XOR             of, of, cf",
+            "SUB             cf, zero, t3",
+            "BEXT            cf, t1, cf",
+            "XOR             of, sf, cf",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shl qword ptr [rdi], cl"
     },
     "d0ea": {
-        "instruction_count": 16,
+        "instruction_count": 13,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0x7(7)",
             "SRLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, ra"
         ],
         "disassembly": "shr dl, 0x01"
     },
     "d0ee": {
-        "instruction_count": 19,
+        "instruction_count": 16,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0x7(7)",
             "SRLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "RORI            rdx, rdx, 0x8(8)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, ra",
@@ -6708,22 +6613,19 @@
         "disassembly": "shr dh, 0x01"
     },
     "66d1ea": {
-        "instruction_count": 17,
+        "instruction_count": 14,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0xf(15)",
             "SRLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "LUI             t2, 0xffff0(1048560)",
             "AND             rdx, rdx, t2",
             "OR              rdx, rdx, ra"
@@ -6731,81 +6633,69 @@
         "disassembly": "shr dx, 0x01"
     },
     "d1ea": {
-        "instruction_count": 15,
+        "instruction_count": 10,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRLI            ra, t1, 0x1(1)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
-        ],
-        "disassembly": "shr edx, 0x01"
-    },
-    "48d1ea": {
-        "instruction_count": 13,
-        "expected_asm": [
-            "SRLI            ra, rdx, 0x1(1)",
-            "ANDI            t1, ra, 0xff(255)",
+            "BEXTI           cf, rdx, 0x0(0)",
+            "BEXTI           of, rdx, 0x1f(31)",
+            "SRLIW           rdx, rdx, 0x1(1)",
+            "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, rdx, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, rdx, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SLTIU           zf, rdx, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)"
+        ],
+        "disassembly": "shr edx, 0x01"
+    },
+    "48d1ea": {
+        "instruction_count": 10,
+        "expected_asm": [
+            "BEXTI           cf, rdx, 0x0(0)",
+            "BEXTI           of, rdx, 0x3f(63)",
+            "SRLI            rdx, rdx, 0x1(1)",
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)"
         ],
         "disassembly": "shr rdx, 0x01"
     },
     "c0ea3f": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, ra"
         ],
         "disassembly": "shr dl, 0x3F"
     },
     "c0ee3f": {
-        "instruction_count": 17,
+        "instruction_count": 15,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "RORI            rdx, rdx, 0x8(8)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, ra",
@@ -6814,20 +6704,18 @@
         "disassembly": "shr dh, 0x3F"
     },
     "66c1ea3f": {
-        "instruction_count": 15,
+        "instruction_count": 13,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "LUI             t2, 0xffff0(1048560)",
             "AND             rdx, rdx, t2",
             "OR              rdx, rdx, ra"
@@ -6835,62 +6723,53 @@
         "disassembly": "shr dx, 0x3F"
     },
     "c1ea3f": {
-        "instruction_count": 13,
+        "instruction_count": 9,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRLI            ra, t1, 0x1f(31)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
-        ],
-        "disassembly": "shr edx, 0x3F"
-    },
-    "48c1ea3f": {
-        "instruction_count": 11,
-        "expected_asm": [
-            "SRLI            ra, rdx, 0x3f(63)",
-            "ANDI            t1, ra, 0xff(255)",
+            "BEXTI           cf, rdx, 0x1e(30)",
+            "SRLIW           rdx, rdx, 0x1f(31)",
+            "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, rdx, 0x3e(62)",
-            "ANDI            cf, cf, 0x1(1)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "SLTIU           zf, rdx, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)"
+        ],
+        "disassembly": "shr edx, 0x3F"
+    },
+    "48c1ea3f": {
+        "instruction_count": 9,
+        "expected_asm": [
+            "BEXTI           cf, rdx, 0x3e(62)",
+            "SRLI            rdx, rdx, 0x3f(63)",
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)"
         ],
         "disassembly": "shr rdx, 0x3F"
     },
     "d2ea": {
-        "instruction_count": 21,
+        "instruction_count": 18,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x7(7)",
             "ANDI            t4, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
             "OR              rdx, rdx, t4"
@@ -6898,27 +6777,24 @@
         "disassembly": "shr dl, cl"
     },
     "d2ee": {
-        "instruction_count": 24,
+        "instruction_count": 21,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x7(7)",
             "ANDI            t4, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -6928,26 +6804,23 @@
         "disassembly": "shr dh, cl"
     },
     "66d3ea": {
-        "instruction_count": 22,
+        "instruction_count": 19,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0xf(15)",
             "ZEXT.H          t4, ra",
             "LUI             t5, 0xffff0(1048560)",
             "AND             rdx, rdx, t5",
@@ -6956,120 +6829,54 @@
         "disassembly": "shr dx, cl"
     },
     "d3ea": {
-        "instruction_count": 19,
+        "instruction_count": 16,
         "expected_asm": [
             "ADD.UW          t1, rdx, zero",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x1f(31)",
             "ADD.UW          rdx, ra, zero"
         ],
         "disassembly": "shr edx, cl"
     },
     "48d3ea": {
-        "instruction_count": 17,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rcx, 0xff(255)",
             "ANDI            t2, t1, 0x3f(63)",
             "SRL             ra, rdx, t2",
-            "BEQ             t2, zero, 0x34(52)",
+            "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t2, 0xffffffff(-1)",
-            "SRL             cf, rdx, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, rdx, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, rdx, cf",
+            "BEXTI           of, rdx, 0x3f(63)",
             "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "shr rdx, cl"
     },
     "d02f": {
-        "instruction_count": 15,
+        "instruction_count": 12,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
-            "SRLI            ra, t1, 0x1(1)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "SB              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr byte ptr [rdi], 0x01"
-    },
-    "66d12f": {
-        "instruction_count": 15,
-        "expected_asm": [
-            "LHU             t1, rdi, 0x0(0)",
-            "SRLI            ra, t1, 0x1(1)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "SH              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr word ptr [rdi], 0x01"
-    },
-    "d12f": {
-        "instruction_count": 15,
-        "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "SRLI            ra, t1, 0x1(1)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "SW              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr dword ptr [rdi], 0x01"
-    },
-    "48d12f": {
-        "instruction_count": 14,
-        "expected_asm": [
-            "LD              t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0x7(7)",
             "SRLI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -7077,76 +6884,121 @@
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "SB              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr byte ptr [rdi], 0x01"
+    },
+    "66d12f": {
+        "instruction_count": 12,
+        "expected_asm": [
+            "LHU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0xf(15)",
+            "SRLI            ra, t1, 0x1(1)",
+            "ANDI            t2, ra, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "SH              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr word ptr [rdi], 0x01"
+    },
+    "d12f": {
+        "instruction_count": 12,
+        "expected_asm": [
+            "LWU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0x1f(31)",
+            "SRLI            ra, t1, 0x1(1)",
+            "ANDI            t2, ra, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "SW              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr dword ptr [rdi], 0x01"
+    },
+    "48d12f": {
+        "instruction_count": 12,
+        "expected_asm": [
+            "LD              t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
+            "BEXTI           of, t1, 0x3f(63)",
+            "SRLI            ra, t1, 0x1(1)",
+            "ANDI            t2, ra, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr qword ptr [rdi], 0x01"
     },
     "c02f3f": {
-        "instruction_count": 13,
+        "instruction_count": 11,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr byte ptr [rdi], 0x3F"
     },
     "66c12f3f": {
-        "instruction_count": 13,
+        "instruction_count": 11,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr word ptr [rdi], 0x3F"
     },
     "c12f3f": {
-        "instruction_count": 13,
+        "instruction_count": 11,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRLI            ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr dword ptr [rdi], 0x3F"
     },
     "48c12f3f": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x3e(62)",
             "SRLI            ra, t1, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -7154,116 +7006,104 @@
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, t1, 0x3e(62)",
-            "ANDI            cf, cf, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr qword ptr [rdi], 0x3F"
     },
     "d22f": {
-        "instruction_count": 19,
+        "instruction_count": 16,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
-            "ANDI            t4, ra, 0xff(255)",
-            "CPOPW           t4, t4",
-            "ANDI            t4, t4, 0x1(1)",
-            "XORI            t4, t4, 0x1(1)",
-            "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
-            "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x7(7)",
-            "ANDI            of, of, 0x1(1)",
-            "SB              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr byte ptr [rdi], cl"
-    },
-    "66d32f": {
-        "instruction_count": 19,
-        "expected_asm": [
-            "LHU             t1, rdi, 0x0(0)",
-            "ANDI            t2, rcx, 0xff(255)",
-            "ANDI            t3, t2, 0x1f(31)",
-            "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
-            "ANDI            t4, ra, 0xff(255)",
-            "CPOPW           t4, t4",
-            "ANDI            t4, t4, 0x1(1)",
-            "XORI            t4, t4, 0x1(1)",
-            "SB              t4, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
-            "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0xf(15)",
-            "ANDI            of, of, 0x1(1)",
-            "SH              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr word ptr [rdi], cl"
-    },
-    "d32f": {
-        "instruction_count": 19,
-        "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "ANDI            t2, rcx, 0xff(255)",
-            "ANDI            t3, t2, 0x1f(31)",
-            "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x38(56)",
-            "ANDI            t4, ra, 0xff(255)",
-            "CPOPW           t4, t4",
-            "ANDI            t4, t4, 0x1(1)",
-            "XORI            t4, t4, 0x1(1)",
-            "SB              t4, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x1f(31)",
-            "ANDI            of, of, 0x1(1)",
-            "SW              ra, rdi, 0x0(0)"
-        ],
-        "disassembly": "shr dword ptr [rdi], cl"
-    },
-    "48d32f": {
-        "instruction_count": 18,
-        "expected_asm": [
-            "LD              t1, rdi, 0x0(0)",
-            "ANDI            t2, rcx, 0xff(255)",
-            "ANDI            t3, t2, 0x3f(63)",
-            "SRL             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
+            "ADDIW           sf, zero, 0x0(0)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
-            "SRLI            of, t1, 0x3f(63)",
-            "ANDI            of, of, 0x1(1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x7(7)",
+            "SB              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr byte ptr [rdi], cl"
+    },
+    "66d32f": {
+        "instruction_count": 16,
+        "expected_asm": [
+            "LHU             t1, rdi, 0x0(0)",
+            "ANDI            t2, rcx, 0xff(255)",
+            "ANDI            t3, t2, 0x1f(31)",
+            "SRL             ra, t1, t3",
+            "BEQ             t3, zero, 0x2c(44)",
+            "ANDI            t4, ra, 0xff(255)",
+            "CPOPW           t4, t4",
+            "ANDI            t4, t4, 0x1(1)",
+            "XORI            t4, t4, 0x1(1)",
+            "SB              t4, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "ADDI            cf, t3, 0xffffffff(-1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0xf(15)",
+            "SH              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr word ptr [rdi], cl"
+    },
+    "d32f": {
+        "instruction_count": 16,
+        "expected_asm": [
+            "LWU             t1, rdi, 0x0(0)",
+            "ANDI            t2, rcx, 0xff(255)",
+            "ANDI            t3, t2, 0x1f(31)",
+            "SRL             ra, t1, t3",
+            "BEQ             t3, zero, 0x2c(44)",
+            "ANDI            t4, ra, 0xff(255)",
+            "CPOPW           t4, t4",
+            "ANDI            t4, t4, 0x1(1)",
+            "XORI            t4, t4, 0x1(1)",
+            "SB              t4, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "ADDI            cf, t3, 0xffffffff(-1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x1f(31)",
+            "SW              ra, rdi, 0x0(0)"
+        ],
+        "disassembly": "shr dword ptr [rdi], cl"
+    },
+    "48d32f": {
+        "instruction_count": 16,
+        "expected_asm": [
+            "LD              t1, rdi, 0x0(0)",
+            "ANDI            t2, rcx, 0xff(255)",
+            "ANDI            t3, t2, 0x3f(63)",
+            "SRL             ra, t1, t3",
+            "BEQ             t3, zero, 0x2c(44)",
+            "ANDI            t4, ra, 0xff(255)",
+            "CPOPW           t4, t4",
+            "ANDI            t4, t4, 0x1(1)",
+            "XORI            t4, t4, 0x1(1)",
+            "SB              t4, state, 0x2d9(729)",
+            "SLTIU           zf, ra, 0x1(1)",
+            "ADDIW           sf, zero, 0x0(0)",
+            "ADDI            cf, t3, 0xffffffff(-1)",
+            "BEXT            cf, t1, cf",
+            "BEXTI           of, t1, 0x3f(63)",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "shr qword ptr [rdi], cl"
     },
     "d0fa": {
-        "instruction_count": 17,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x39(57)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7271,11 +7111,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t2, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -7284,10 +7121,11 @@
         "disassembly": "sar dl, 0x01"
     },
     "d0fe": {
-        "instruction_count": 20,
+        "instruction_count": 18,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x39(57)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7295,11 +7133,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t2, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
@@ -7310,9 +7145,10 @@
         "disassembly": "sar dh, 0x01"
     },
     "66d1fa": {
-        "instruction_count": 18,
+        "instruction_count": 16,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
+            "BEXTI           cf, t1, 0x0(0)",
             "SLLI            ra, t1, 0x30(48)",
             "SRAI            ra, ra, 0x31(49)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7320,11 +7156,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ZEXT.H          t2, ra",
             "LUI             t3, 0xffff0(1048560)",
@@ -7334,47 +7167,43 @@
         "disassembly": "sar dx, 0x01"
     },
     "d1fa": {
-        "instruction_count": 14,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRAIW           ra, t1, 0x1(1)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
-            "ADDI            of, zero, 0x0(0)",
-            "ADD.UW          rdx, ra, zero"
-        ],
-        "disassembly": "sar edx, 0x01"
-    },
-    "48d1fa": {
-        "instruction_count": 12,
-        "expected_asm": [
-            "SRAI            ra, rdx, 0x1(1)",
-            "ANDI            t1, ra, 0xff(255)",
+            "BEXTI           cf, rdx, 0x0(0)",
+            "SRAIW           rdx, rdx, 0x1(1)",
+            "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, rdx, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)",
             "ADDI            of, zero, 0x0(0)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ADD.UW          rdx, rdx, zero"
+        ],
+        "disassembly": "sar edx, 0x01"
+    },
+    "48d1fa": {
+        "instruction_count": 10,
+        "expected_asm": [
+            "BEXTI           cf, rdx, 0x0(0)",
+            "SRAI            rdx, rdx, 0x1(1)",
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)",
+            "ADDI            of, zero, 0x0(0)"
         ],
         "disassembly": "sar rdx, 0x01"
     },
     "c0fa3f": {
-        "instruction_count": 17,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7382,11 +7211,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t2, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -7395,10 +7221,11 @@
         "disassembly": "sar dl, 0x3F"
     },
     "c0fe3f": {
-        "instruction_count": 20,
+        "instruction_count": 18,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7406,11 +7233,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t2, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
@@ -7421,9 +7245,10 @@
         "disassembly": "sar dh, 0x3F"
     },
     "66c1fa3f": {
-        "instruction_count": 18,
+        "instruction_count": 16,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
+            "BEXTI           cf, t1, 0xf(15)",
             "SLLI            ra, t1, 0x30(48)",
             "SRAI            ra, ra, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7431,11 +7256,8 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0xf(15)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "ZEXT.H          t2, ra",
             "LUI             t3, 0xffff0(1048560)",
@@ -7445,45 +7267,40 @@
         "disassembly": "sar dx, 0x3F"
     },
     "c1fa3f": {
-        "instruction_count": 14,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADD.UW          t1, rdx, zero",
-            "SRAIW           ra, t1, 0x1f(31)",
-            "ANDI            t2, ra, 0xff(255)",
-            "CPOPW           t2, t2",
-            "ANDI            t2, t2, 0x1(1)",
-            "XORI            t2, t2, 0x1(1)",
-            "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
-            "ADDI            of, zero, 0x0(0)",
-            "ADD.UW          rdx, ra, zero"
-        ],
-        "disassembly": "sar edx, 0x3F"
-    },
-    "48c1fa3f": {
-        "instruction_count": 12,
-        "expected_asm": [
-            "SRAI            ra, rdx, 0x3f(63)",
-            "ANDI            t1, ra, 0xff(255)",
+            "BEXTI           cf, rdx, 0x1e(30)",
+            "SRAIW           rdx, rdx, 0x1f(31)",
+            "ANDI            t1, rdx, 0xff(255)",
             "CPOPW           t1, t1",
             "ANDI            t1, t1, 0x1(1)",
             "XORI            t1, t1, 0x1(1)",
             "SB              t1, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, rdx, 0x3e(62)",
-            "ANDI            cf, cf, 0x1(1)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLIW           sf, rdx, 0x1f(31)",
             "ADDI            of, zero, 0x0(0)",
-            "ADDI            rdx, ra, 0x0(0)"
+            "ADD.UW          rdx, rdx, zero"
+        ],
+        "disassembly": "sar edx, 0x3F"
+    },
+    "48c1fa3f": {
+        "instruction_count": 10,
+        "expected_asm": [
+            "BEXTI           cf, rdx, 0x3e(62)",
+            "SRAI            rdx, rdx, 0x3f(63)",
+            "ANDI            t1, rdx, 0xff(255)",
+            "CPOPW           t1, t1",
+            "ANDI            t1, t1, 0x1(1)",
+            "XORI            t1, t1, 0x1(1)",
+            "SB              t1, state, 0x2d9(729)",
+            "SLTIU           zf, rdx, 0x1(1)",
+            "SRLI            sf, rdx, 0x3f(63)",
+            "ADDI            of, zero, 0x0(0)"
         ],
         "disassembly": "sar rdx, 0x3F"
     },
     "d2fa": {
-        "instruction_count": 22,
+        "instruction_count": 20,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
@@ -7491,18 +7308,16 @@
             "SLLI            t1, t1, 0x38(56)",
             "SRAI            t1, t1, 0x38(56)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t4, ra, 0xff(255)",
             "ANDI            rdx, rdx, 0xffffff00(-256)",
@@ -7511,7 +7326,7 @@
         "disassembly": "sar dl, cl"
     },
     "d2fe": {
-        "instruction_count": 25,
+        "instruction_count": 23,
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
@@ -7520,18 +7335,16 @@
             "SLLI            t1, t1, 0x38(56)",
             "SRAI            t1, t1, 0x38(56)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "ANDI            t4, ra, 0xff(255)",
             "RORI            rdx, rdx, 0x8(8)",
@@ -7542,7 +7355,7 @@
         "disassembly": "sar dh, cl"
     },
     "66d3fa": {
-        "instruction_count": 23,
+        "instruction_count": 21,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
             "ANDI            t2, rcx, 0xff(255)",
@@ -7550,18 +7363,16 @@
             "SLLI            t1, t1, 0x30(48)",
             "SRAI            t1, t1, 0x30(48)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "ZEXT.H          t4, ra",
             "LUI             t5, 0xffff0(1048560)",
@@ -7571,36 +7382,34 @@
         "disassembly": "sar dx, cl"
     },
     "d3fa": {
-        "instruction_count": 18,
+        "instruction_count": 16,
         "expected_asm": [
             "ADD.UW          t1, rdx, zero",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRAW            ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "ADD.UW          rdx, ra, zero"
         ],
         "disassembly": "sar edx, cl"
     },
     "48d3fa": {
-        "instruction_count": 16,
+        "instruction_count": 15,
         "expected_asm": [
             "ANDI            t1, rcx, 0xff(255)",
             "ANDI            t2, t1, 0x3f(63)",
             "SRA             ra, rdx, t2",
-            "BEQ             t2, zero, 0x30(48)",
+            "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t3, ra, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
@@ -7609,17 +7418,17 @@
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
             "ADDI            cf, t2, 0xffffffff(-1)",
-            "SRL             cf, rdx, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, rdx, cf",
             "ADDI            of, zero, 0x0(0)",
             "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "sar rdx, cl"
     },
     "d03f": {
-        "instruction_count": 15,
+        "instruction_count": 13,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x39(57)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7627,20 +7436,18 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar byte ptr [rdi], 0x01"
     },
     "66d13f": {
-        "instruction_count": 15,
+        "instruction_count": 13,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SLLI            ra, t1, 0x30(48)",
             "SRAI            ra, ra, 0x31(49)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7648,40 +7455,36 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar word ptr [rdi], 0x01"
     },
     "d13f": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SRAIW           ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar dword ptr [rdi], 0x01"
     },
     "48d13f": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x0(0)",
             "SRAI            ra, t1, 0x1(1)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -7690,17 +7493,16 @@
             "SB              t2, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, t1, 0x0(0)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar qword ptr [rdi], 0x01"
     },
     "c03f3f": {
-        "instruction_count": 15,
+        "instruction_count": 13,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x7(7)",
             "SLLI            ra, t1, 0x38(56)",
             "SRAI            ra, ra, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7708,20 +7510,18 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
-            "SRLI            cf, t1, 0x7(7)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar byte ptr [rdi], 0x3F"
     },
     "66c13f3f": {
-        "instruction_count": 15,
+        "instruction_count": 13,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0xf(15)",
             "SLLI            ra, t1, 0x30(48)",
             "SRAI            ra, ra, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
@@ -7729,40 +7529,36 @@
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
-            "SRLI            cf, t1, 0xf(15)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar word ptr [rdi], 0x3F"
     },
     "c13f3f": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x1e(30)",
             "SRAIW           ra, t1, 0x1f(31)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
-            "SRLI            cf, t1, 0x1e(30)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar dword ptr [rdi], 0x3F"
     },
     "48c13f3f": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
+            "BEXTI           cf, t1, 0x3e(62)",
             "SRAI            ra, t1, 0x3f(63)",
             "ANDI            t2, ra, 0xff(255)",
             "CPOPW           t2, t2",
@@ -7771,15 +7567,13 @@
             "SB              t2, state, 0x2d9(729)",
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
-            "SRLI            cf, t1, 0x3e(62)",
-            "ANDI            cf, cf, 0x1(1)",
             "ADDI            of, zero, 0x0(0)",
             "SD              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar qword ptr [rdi], 0x3F"
     },
     "d23f": {
-        "instruction_count": 20,
+        "instruction_count": 18,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
@@ -7787,25 +7581,23 @@
             "SLLI            t1, t1, 0x38(56)",
             "SRAI            t1, t1, 0x38(56)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0x7(7)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "SB              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar byte ptr [rdi], cl"
     },
     "66d33f": {
-        "instruction_count": 20,
+        "instruction_count": 18,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
@@ -7813,55 +7605,51 @@
             "SLLI            t1, t1, 0x30(48)",
             "SRAI            t1, t1, 0x30(48)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "BEXTI           sf, ra, 0xf(15)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "SH              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar word ptr [rdi], cl"
     },
     "d33f": {
-        "instruction_count": 18,
+        "instruction_count": 16,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x1f(31)",
             "SRAW            ra, t1, t3",
-            "BEQ             t3, zero, 0x34(52)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
             "XORI            t4, t4, 0x1(1)",
             "SB              t4, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "SW              ra, rdi, 0x0(0)"
         ],
         "disassembly": "sar dword ptr [rdi], cl"
     },
     "48d33f": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
             "ANDI            t2, rcx, 0xff(255)",
             "ANDI            t3, t2, 0x3f(63)",
             "SRA             ra, t1, t3",
-            "BEQ             t3, zero, 0x30(48)",
+            "BEQ             t3, zero, 0x2c(44)",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -7870,8 +7658,7 @@
             "SLTIU           zf, ra, 0x1(1)",
             "SRLI            sf, ra, 0x3f(63)",
             "ADDI            cf, t3, 0xffffffff(-1)",
-            "SRL             cf, t1, cf",
-            "ANDI            cf, cf, 0x1(1)",
+            "BEXT            cf, t1, cf",
             "ADDI            of, zero, 0x0(0)",
             "SD              ra, rdi, 0x0(0)"
         ],
@@ -13869,15 +13656,15 @@
         "disassembly": "mov eax, [r13*4+0x925EE0]"
     },
     "420304ade05e9200": {
-        "instruction_count": 24,
+        "instruction_count": 23,
         "expected_asm": [
             "LUI             t2, 0x926(2342)",
             "SH2ADD          t2, r13, t2",
             "LWU             t1, t2, 0xfffffee0(-288)",
             "ADD             ra, rax, t1",
+            "ADD.UW          ra, ra, zero",
             "ADD.UW          t3, rax, zero",
-            "ADD.UW          cf, ra, zero",
-            "SLTU            cf, cf, t3",
+            "SLTU            cf, ra, t3",
             "ANDI            t4, ra, 0xff(255)",
             "CPOPW           t4, t4",
             "ANDI            t4, t4, 0x1(1)",
@@ -13887,14 +13674,13 @@
             "ANDI            t5, rax, 0xf(15)",
             "SLTU            t4, t4, t5",
             "SB              t4, state, 0x2da(730)",
-            "ADD.UW          zf, ra, zero",
-            "SLTIU           zf, zf, 0x1(1)",
+            "SLTIU           zf, ra, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "XOR             t4, rax, ra",
             "XOR             of, t1, ra",
             "AND             of, of, t4",
             "BEXTI           of, of, 0x1f(31)",
-            "ADD.UW          rax, ra, zero"
+            "ADDI            rax, ra, 0x0(0)"
         ],
         "disassembly": "add eax, [r13*4+0x925EE0]"
     },
@@ -17016,18 +16802,18 @@
     "84d8": {
         "instruction_count": 13,
         "expected_asm": [
-            "ANDI            t1, rbx, 0xff(255)",
-            "ANDI            t2, rax, 0xff(255)",
-            "AND             ra, t2, t1",
+            "ANDI            ra, rax, 0xff(255)",
+            "ANDI            t2, rbx, 0xff(255)",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test al, bl"
@@ -17035,19 +16821,19 @@
     "84f8": {
         "instruction_count": 14,
         "expected_asm": [
-            "SRLI            t1, rbx, 0x8(8)",
-            "ANDI            t1, t1, 0xff(255)",
-            "ANDI            t2, rax, 0xff(255)",
-            "AND             ra, t2, t1",
+            "ANDI            ra, rax, 0xff(255)",
+            "SRLI            t2, rbx, 0x8(8)",
+            "ANDI            t2, t2, 0xff(255)",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test al, bh"
@@ -17055,19 +16841,19 @@
     "84dc": {
         "instruction_count": 14,
         "expected_asm": [
-            "ANDI            t1, rbx, 0xff(255)",
-            "SRLI            t2, rax, 0x8(8)",
-            "ANDI            t2, t2, 0xff(255)",
-            "AND             ra, t2, t1",
+            "SRLI            ra, rax, 0x8(8)",
+            "ANDI            ra, ra, 0xff(255)",
+            "ANDI            t2, rbx, 0xff(255)",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test ah, bl"
@@ -17075,20 +16861,20 @@
     "84fc": {
         "instruction_count": 15,
         "expected_asm": [
-            "SRLI            t1, rbx, 0x8(8)",
-            "ANDI            t1, t1, 0xff(255)",
-            "SRLI            t2, rax, 0x8(8)",
+            "SRLI            ra, rax, 0x8(8)",
+            "ANDI            ra, ra, 0xff(255)",
+            "SRLI            t2, rbx, 0x8(8)",
             "ANDI            t2, t2, 0xff(255)",
-            "AND             ra, t2, t1",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test ah, bh"
@@ -17096,18 +16882,18 @@
     "6685d8": {
         "instruction_count": 13,
         "expected_asm": [
-            "ZEXT.H          t1, rbx",
-            "ZEXT.H          t2, rax",
-            "AND             ra, t2, t1",
+            "ZEXT.H          ra, rax",
+            "ZEXT.H          t2, rbx",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
+            "ZEXT.H          zf, t1",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
+            "BEXTI           sf, t1, 0xf(15)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test ax, bx"
@@ -17148,18 +16934,18 @@
     "841f": {
         "instruction_count": 13,
         "expected_asm": [
-            "ANDI            t1, rbx, 0xff(255)",
-            "LBU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LBU             ra, rdi, 0x0(0)",
+            "ANDI            t2, rbx, 0xff(255)",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test [rdi], bl"
@@ -17167,19 +16953,19 @@
     "843f": {
         "instruction_count": 14,
         "expected_asm": [
-            "SRLI            t1, rbx, 0x8(8)",
-            "ANDI            t1, t1, 0xff(255)",
-            "LBU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LBU             ra, rdi, 0x0(0)",
+            "SRLI            t2, rbx, 0x8(8)",
+            "ANDI            t2, t2, 0xff(255)",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test [rdi], bh"
@@ -17187,18 +16973,18 @@
     "66851f": {
         "instruction_count": 13,
         "expected_asm": [
-            "ZEXT.H          t1, rbx",
-            "LHU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LHU             ra, rdi, 0x0(0)",
+            "ZEXT.H          t2, rbx",
+            "AND             t1, ra, t2",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
+            "ANDI            t3, t1, 0xff(255)",
             "CPOPW           t3, t3",
             "ANDI            t3, t3, 0x1(1)",
             "XORI            t3, t3, 0x1(1)",
             "SB              t3, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
+            "ZEXT.H          zf, t1",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
+            "BEXTI           sf, t1, 0xf(15)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test [rdi], bx"
@@ -17206,17 +16992,17 @@
     "851f": {
         "instruction_count": 12,
         "expected_asm": [
-            "LWU             t1, rdi, 0x0(0)",
-            "AND             ra, t1, rbx",
+            "LWU             ra, rdi, 0x0(0)",
+            "AND             t1, ra, rbx",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
+            "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
+            "ADD.UW          zf, t1, zero",
             "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
+            "SRLIW           sf, t1, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test [rdi], ebx"
@@ -17224,166 +17010,158 @@
     "48851f": {
         "instruction_count": 11,
         "expected_asm": [
-            "LD              t1, rdi, 0x0(0)",
-            "AND             ra, t1, rbx",
+            "LD              ra, rdi, 0x0(0)",
+            "AND             t1, ra, rbx",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t2, ra, 0xff(255)",
+            "ANDI            t2, t1, 0xff(255)",
             "CPOPW           t2, t2",
             "ANDI            t2, t2, 0x1(1)",
             "XORI            t2, t2, 0x1(1)",
             "SB              t2, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
+            "SLTIU           zf, t1, 0x1(1)",
+            "SRLI            sf, t1, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test [rdi], rbx"
     },
     "f607ff": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "LBU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LBU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test byte ptr [rdi], 0xFF"
     },
     "66f707ffff": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "LHU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LHU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ZEXT.H          zf, t1",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
+            "BEXTI           sf, t1, 0xf(15)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test word ptr [rdi], 0xFFFF"
     },
     "f707ffffffff": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "LWU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LWU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ADD.UW          zf, t1, zero",
             "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
+            "SRLIW           sf, t1, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test dword ptr [rdi], 0xFFFFFFFF"
     },
     "48f707ffffffff": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           t1, zero, 0xffffffff(-1)",
-            "LD              t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LD              ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0xffffffff(-1)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "SLTIU           zf, t1, 0x1(1)",
+            "SRLI            sf, t1, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test qword ptr [rdi], 0xFFFFFFFFFFFFFFFF"
     },
     "f60700": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x0(0)",
-            "LBU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LBU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ANDI            zf, ra, 0xff(255)",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ANDI            zf, t1, 0xff(255)",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0x7(7)",
+            "BEXTI           sf, t1, 0x7(7)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test byte ptr [rdi], 0x00"
     },
     "66f7070000": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x0(0)",
-            "LHU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LHU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ZEXT.H          zf, ra",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ZEXT.H          zf, t1",
             "SLTIU           zf, zf, 0x1(1)",
-            "BEXTI           sf, ra, 0xf(15)",
+            "BEXTI           sf, t1, 0xf(15)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test word ptr [rdi], 0x00"
     },
     "f70700000000": {
-        "instruction_count": 13,
+        "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x0(0)",
-            "LWU             t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LWU             ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "ADD.UW          zf, ra, zero",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "ADD.UW          zf, t1, zero",
             "SLTIU           zf, zf, 0x1(1)",
-            "SRLIW           sf, ra, 0x1f(31)",
+            "SRLIW           sf, t1, 0x1f(31)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test dword ptr [rdi], 0x00"
     },
     "48f70700000000": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x0(0)",
-            "LD              t2, rdi, 0x0(0)",
-            "AND             ra, t2, t1",
+            "LD              ra, rdi, 0x0(0)",
+            "ANDI            t1, ra, 0x0(0)",
             "ADDIW           cf, zero, 0x0(0)",
-            "ANDI            t3, ra, 0xff(255)",
-            "CPOPW           t3, t3",
-            "ANDI            t3, t3, 0x1(1)",
-            "XORI            t3, t3, 0x1(1)",
-            "SB              t3, state, 0x2d9(729)",
-            "SLTIU           zf, ra, 0x1(1)",
-            "SRLI            sf, ra, 0x3f(63)",
+            "ANDI            t2, t1, 0xff(255)",
+            "CPOPW           t2, t2",
+            "ANDI            t2, t2, 0x1(1)",
+            "XORI            t2, t2, 0x1(1)",
+            "SB              t2, state, 0x2d9(729)",
+            "SLTIU           zf, t1, 0x1(1)",
+            "SRLI            sf, t1, 0x3f(63)",
             "ADDIW           of, zero, 0x0(0)"
         ],
         "disassembly": "test qword ptr [rdi], 0x00"

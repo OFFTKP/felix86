@@ -1891,7 +1891,9 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 kno
             as.ANDI(gpr8, reg, 0xff);
         }
         as.ANDI(dest, dest, ~0xff);
-        as.OR(dest, dest, gpr8);
+        if (gpr8 != x0) {
+            as.OR(dest, dest, gpr8);
+        }
         if (known_width > 8) {
             popScratch();
         }
@@ -1908,7 +1910,9 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 kno
         }
         as.RORI(dest, dest, 8);
         as.ANDI(dest, dest, ~0xFF);
-        as.OR(dest, dest, gpr8);
+        if (gpr8 != x0) {
+            as.OR(dest, dest, gpr8);
+        }
         as.RORI(dest, dest, 56);
         if (known_width > 8) {
             popScratch();
