@@ -286,6 +286,20 @@ void Recompiler::useCodeCache(CodeCache* cache) {
 // so that when we reach invalidate_caller_thunk, we know who the caller is.
 // When possible, we use JAL to link to t5. In other cases we use AUIPC.
 void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_block) {
+    CodeCache& code_cache = *state->recompiler->code_cache;
+
+    // Check if we are not at the start of the block, which would mean we are at a loop head
+    BlockMetadata* block = code_cache.getBlockByHostPc((u64)invalid_block);
+    const bool at_loop_head = block && code_cache.getBlockCode(block) != invalid_block;
+    if (at_loop_head) {
+        // In this case we need to correct the RIP, as it holds the block start. There's no block to invalidate
+        // or caller to unlink, so just return afterwards.
+        const u64 loop_head_rip = code_cache.getGuestRip(block, (u64)invalid_block);
+        ASSERT(loop_head_rip != 0);
+        state->SetRip(loop_head_rip);
+        return;
+    }
+
     u64 rip = state->ctx.rip;
     bool mode32 = state->ctx.Mode32();
     TaggedAddress address = TaggedAddress::make(rip, mode32);
@@ -570,6 +584,7 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
     info.guest_rip = compile_state.block_start_rip;
     info.mode32 = compile_state.mode32;
     info.self_validating = compile_state.self_validating;
+    info.has_loop_heads = compile_state.has_loop_heads;
     info.translation_sizes = compile_state.translation_sizes.data();
     info.translation_count = compile_state.translation_sizes.size();
     if (compile_state.dirty_upper_gprs.empty()) {
@@ -603,10 +618,10 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
     return published;
 }
 
-void Recompiler::insertSafepoint() {
+void Recompiler::insertSafepoint(Safepoint safepoint) {
     // This instruction must be 4 bytes, see invalidateBlock for reason
     OptimizationGuard guard(as, optimization_guard_counter);
-    as.LD(x0, -8, Allocations::threadStatePointer());
+    as.LD(x0, (i32)safepoint, Allocations::threadStatePointer());
 }
 
 void Recompiler::loadRoundingMode(bool sse) {
@@ -691,6 +706,9 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     // Also, this means that when a signal returns it will find a compiled block instead of needing to compile a new one
     // TODO: insert safepoints within the block every N instructions, needs to flushx87 too
     insertSafepoint();
+    if (compile_state.instructions.front().is_join) {
+        emitJoin(compile_state.instructions.front());
+    }
 
     Label expected_bytes;
     if (is_self_validating) {
@@ -729,6 +747,18 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         resetScratch();
         ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
         bindSideExits(rip);
+
+        if (block_instruction.is_join && compile_state.instruction_index != 0) {
+            emitJoin(block_instruction);
+            // Move any C.NOP/ADDI or other instructions that came from emitJoin before the safepoint to the instruction size of the previous
+            // instruction. This way the loop head instruction starts with a safepoint which can be easily found in patchLoopHeads
+            const u64 join_pc = getBlockStart() + *block_instruction.join_offset;
+            TranslationSize& previous = compile_state.translation_sizes[compile_state.instruction_index - 1];
+            const u64 previous_size = previous.riscv_instructions_size + (join_pc - start_pc);
+            ASSERT(previous_size < 1 << 12);
+            previous.riscv_instructions_size = previous_size;
+            start_pc = join_pc;
+        }
 
         if (g_config.optimization_pass) {
             Optimizer::zydis_instruction_pass(compile_state.zydis_bookkeeping, instruction, operands);
@@ -874,6 +904,10 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 std::optional<std::pair<ZydisDecodedInstruction*, ZydisDecodedOperand*>> Recompiler::getNextInstruction() {
     if (compile_state.instruction_index + 1 < compile_state.instructions.size()) {
         BlockInstruction& next = compile_state.instructions[compile_state.instruction_index + 1];
+        if (next.is_join) {
+            // Don't fuse if next instruction is a join point...
+            return std::nullopt;
+        }
         return std::make_pair(&next.instruction, next.operands);
     } else {
         return std::nullopt;
@@ -1062,26 +1096,30 @@ void Recompiler::popScratchFPR() {
     compile_state.scratches.popScratchFPR();
 }
 
-void Recompiler::resetBlockState(u64 rip) {
+void Recompiler::resetTrackedState() {
     resetScratch();
-    resetX87();
     resetVectorState();
     compile_state.block_state.x87_state = x87State::Unknown; // we don't know what ThreadState::x87_state is at runtime
-    compile_state.block_state.fsrm_sse = true;               // dispatcher loads SSE rounding mode as a default
     compile_state.block_state.v0_has_mask = false;
-    compile_state.block_state.dirty_upper_gprs = 0;
     compile_state.block_state.zext = {};
     if (compile_state.mode32 && !g_config.paranoid) {
         // Zeroed on 32-bit mode entry
         compile_state.block_state.zext.set(X86_REF_RSP - X86_REF_RAX, 32);
     }
+    compile_state.zydis_bookkeeping.reset();
+}
+
+void Recompiler::resetBlockState(u64 rip) {
+    resetTrackedState();
+    resetX87();
+    compile_state.block_state.fsrm_sse = true; // dispatcher loads SSE rounding mode as a default
+    compile_state.block_state.dirty_upper_gprs = 0;
 
     // may change in a syscall to check for safepoints, or after a set amount of instructions in the future
     compile_state.block_state.ripreg_value = rip;
     compile_state.instruction_index = 0;
     compile_state.block_state.pushpop_offset = 0;
     compile_state.side_exits.clear();
-    compile_state.zydis_bookkeeping.reset();
 }
 
 void Recompiler::flushBlockState(u64 rip) {
@@ -1715,10 +1753,7 @@ bool Recompiler::checkIfBreakpoint(u64 rip) {
     return getBreakpointIndex(rip) != -1;
 }
 
-void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
-    int i = getBreakpointIndex(rip);
-    ASSERT(i != -1);
-
+void Recompiler::flushDirtyUpperGprs() {
     for (int ref = X86_REF_RAX; ref <= X86_REF_R15; ref++) {
         u16 bit = 1 << (ref - X86_REF_RAX);
         if (compile_state.block_state.dirty_upper_gprs & bit) {
@@ -1727,6 +1762,13 @@ void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
             compile_state.block_state.dirty_upper_gprs &= ~bit;
         }
     }
+}
+
+void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
+    int i = getBreakpointIndex(rip);
+    ASSERT(i != -1);
+
+    flushDirtyUpperGprs();
 
     writebackState();
     as.MV(a0, Allocations::threadStatePointer());
@@ -2525,6 +2567,7 @@ bool Recompiler::scanAhead(u64 rip) {
     u64 initial_rip = rip;
     u64 lowest_rip_write = UINT64_MAX;
     compile_state.instructions.clear();
+    compile_state.has_loop_heads = false;
     struct ScanAccess {
         size_t index;
         ZydisAccessedFlagsMask flags_used;
@@ -2536,6 +2579,7 @@ bool Recompiler::scanAhead(u64 rip) {
     int instrs_left = scan_ahead_budget;
     bool saw_x87_or_mmx = false;
     int side_exit_count = 0;
+    std::vector<u64> join_targets;
     const u64 start_page = rip & ~0xFFFull;
     compile_state.scan_end = rip;
     while (true) {
@@ -2674,6 +2718,14 @@ bool Recompiler::scanAhead(u64 rip) {
         }
 
         if (is_jump || is_ret || is_call || is_illegal || is_int3) {
+            if (is_jump && !is_call && operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+                const u64 target = rip + instruction.length + sextImmediate(getImmediate(&operands[0]), operands[0].imm.size);
+                const bool is_jcc = mnemonic >= ZYDIS_MNEMONIC_JB && mnemonic <= ZYDIS_MNEMONIC_JZ;
+                if (target == initial_rip || (is_jcc && target > initial_rip && target <= rip)) {
+                    join_targets.push_back(target);
+                }
+            }
+
             volatile bool extend_block = false;
             if (g_config.scan_ahead_multi && !g_config.paranoid && !compile_state.block_self_validating && !is_ret && !is_call && !is_illegal &&
                 !is_int3 && operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
@@ -2771,6 +2823,20 @@ bool Recompiler::scanAhead(u64 rip) {
     }
 
     ASSERT(remaining == 0);
+
+    if (!compile_state.block_self_validating) {
+        const bool can_join_interior = g_config.superblocks && !compile_state.superblocks_disabled && !g_config.paranoid && !saw_x87_or_mmx;
+        for (u64 target : join_targets) {
+            if (!can_join_interior && target != initial_rip) {
+                continue;
+            }
+            BlockInstruction* instr = compile_state.findInstruction(target);
+            if (instr) {
+                instr->is_join = true;
+                compile_state.has_loop_heads = true;
+            }
+        }
+    }
 
     return !decode_failed;
 }
@@ -3190,40 +3256,7 @@ void Recompiler::jumpAndLinkConditional(biscuit::GPR condition, u64 rip_true, u6
 
 void Recompiler::jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true, u64 rip_false) {
     OptimizationGuard guard(as, optimization_guard_counter);
-    constexpr i64 max_instr_space = 80;
-    i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
-    // Check if it is branch to self
-    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space && !isSingleStepping()) {
-        biscuit::GPR ripreg = Allocations::RIP();
-        as.MV(t5, x0);
-        ASSERT(lhs != t5 && rhs != t5);
-        if (getCurrentRipregValue() != rip_true) { // ripreg might've changed during the block, set it back to the start if so
-            ASSERT(getCurrentRipregValue() > rip_true);
-            u64 rip_true_offset = rip_true - getCurrentRipregValue();
-            addi(ripreg, ripreg, rip_true_offset);
-            if (compile_state.mode32) {
-                zext(ripreg, ripreg, X86_SIZE_DWORD);
-                rip_true = (u32)rip_true;
-            }
-            setCurrentRipregValue(rip_true);
-        }
-        i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
-        ASSERT(IsValidBTypeImm(host_offset)); // max_instr_space should guarantee it
-        emitBranch(as, cond, lhs, rhs, (i32)host_offset);
-
-        u64 rip_false_offset = rip_false - getCurrentRipregValue();
-        addi(ripreg, ripreg, rip_false_offset);
-        if (compile_state.mode32) {
-            zext(ripreg, ripreg, X86_SIZE_DWORD);
-            rip_false = (u32)rip_false;
-        }
-
-        jumpAndLink(rip_false, compile_state.mode32);
-        return;
-    }
-
-    Label true_label;
-    emitBranch(as, cond, lhs, rhs, &true_label);
+    emitSideExit(cond, lhs, rhs, rip_true);
 
     biscuit::GPR ripreg = Allocations::RIP();
     u64 rip_false_offset = rip_false - getCurrentRipregValue();
@@ -3234,16 +3267,6 @@ void Recompiler::jumpAndLinkConditional(BranchCond cond, biscuit::GPR lhs, biscu
     }
 
     jumpAndLink(rip_false, compile_state.mode32);
-
-    as.Bind(&true_label);
-    u64 rip_true_offset = rip_true - getCurrentRipregValue();
-    addi(ripreg, ripreg, rip_true_offset);
-    if (compile_state.mode32) {
-        zext(ripreg, ripreg, X86_SIZE_DWORD);
-        rip_true = (u32)rip_true;
-    }
-
-    jumpAndLink(rip_true, compile_state.mode32);
 }
 
 void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true) {
@@ -3252,29 +3275,26 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
         flushPushpop();
     }
 
-    constexpr i64 max_instr_space = 80;
-    i64 host_offset = getBlockStart() - (u64)as.GetCursorPointer();
-    if (rip_true == compile_state.block_start_rip && host_offset > -4096 + max_instr_space) {
-        biscuit::GPR ripreg = Allocations::RIP();
-        as.MV(t5, x0);
-        ASSERT(lhs != t5 && rhs != t5);
-        if (getCurrentRipregValue() != rip_true) {
-            ASSERT(getCurrentRipregValue() > rip_true);
-            addi(ripreg, ripreg, rip_true - getCurrentRipregValue());
-            if (compile_state.mode32) {
-                zext(ripreg, ripreg, X86_SIZE_DWORD);
-            }
-            setCurrentRipregValue(compile_state.mode32 ? (u32)rip_true : rip_true);
+    const BlockInstruction* join = compile_state.findJoin(rip_true);
+    if (join && join->join_offset) {
+        ASSERT(lhs != Allocations::RIP() && rhs != Allocations::RIP());
+        ASSERT(compile_state.block_state.dirty_upper_gprs == 0);
+        // We are about to jump to a loop head, set ripreg to block start if not already so
+        // which can happen if a syscall happened previously. We don't set it to the rip of the loop head itself,
+        // because then tight loops would need extra ripreg fixup instructions
+        setRipreg(compile_state.block_start_rip);
+        const u32 join_offset = *join->join_offset;
+        const i64 offset = (i64)(getBlockStart() + join_offset) - (i64)as.GetCursorPointer();
+        if (IsValidBTypeImm(offset)) {
+            emitBranch(as, cond, lhs, rhs, (i32)offset);
+            return;
         }
-        host_offset = getBlockStart() - (u64)as.GetCursorPointer();
-        ASSERT(IsValidBTypeImm(host_offset));
-        emitBranch(as, cond, lhs, rhs, (i32)host_offset);
-        return;
     }
 
     SideExit& side_exit = compile_state.side_exits.emplace_back();
     side_exit.branch_offset = as.GetCodeBuffer().GetCursorOffset();
     side_exit.target = rip_true;
+    side_exit.join = join;
     side_exit.block_state = compile_state.block_state;
     side_exit.x87_reset = isX87Reset();
     emitBranch(as, cond, lhs, rhs, &side_exit.label);
@@ -3325,6 +3345,12 @@ bool Recompiler::emitSideExitStubs() {
         }
 
         as.Bind(&side_exit.label);
+        if (side_exit.join) {
+            ASSERT(side_exit.join->join_offset.has_value());
+            emitJumpToJoin(*side_exit.join->join_offset, side_exit.block_state);
+            continue;
+        }
+
         u64 target = side_exit.target;
         addi(ripreg, ripreg, target - side_exit.block_state.ripreg_value);
         if (compile_state.mode32) {
@@ -3336,6 +3362,75 @@ bool Recompiler::emitSideExitStubs() {
     }
     compile_state.side_exits.clear();
     return true;
+}
+
+BlockInstruction* CompileState::findInstruction(u64 rip) {
+    auto it = std::lower_bound(instructions.begin(), instructions.end(), rip,
+                               [](const BlockInstruction& block_instruction, u64 rip) { return block_instruction.rip < rip; });
+    if (it == instructions.end() || it->rip != rip) {
+        return nullptr;
+    }
+    return &*it;
+}
+
+const BlockInstruction* CompileState::findJoin(u64 rip) {
+    if (rip == block_start_rip) {
+        return instructions.front().join_offset ? &instructions.front() : nullptr;
+    }
+    if (!has_loop_heads || rip < block_start_rip || rip >= scan_end) {
+        return nullptr;
+    }
+    const BlockInstruction* block_instruction = findInstruction(rip);
+    return block_instruction && block_instruction->is_join ? block_instruction : nullptr;
+}
+
+void Recompiler::setRipreg(u64 rip) {
+    if (getCurrentRipregValue() == rip) {
+        return;
+    }
+
+    biscuit::GPR ripreg = Allocations::RIP();
+    addi(ripreg, ripreg, rip - getCurrentRipregValue());
+    if (compile_state.mode32) {
+        zext(ripreg, ripreg, X86_SIZE_DWORD);
+        rip = (u32)rip;
+    }
+    setCurrentRipregValue(rip);
+}
+
+void Recompiler::emitJoin(BlockInstruction& block_instruction) {
+    ASSERT(isX87Reset() && compile_state.block_state.fsrm_sse && compile_state.block_state.pushpop_offset == 0);
+    flushDirtyUpperGprs();
+    setRipreg(compile_state.block_start_rip);
+    if ((u64)as.GetCursorPointer() & 0x2) {
+        as.C_NOP();
+    }
+
+    block_instruction.join_offset = (u64)as.GetCursorPointer() - getBlockStart();
+    insertSafepoint(Safepoint::LoopHead);
+    resetTrackedState();
+}
+
+bool Recompiler::jumpToJoin(u64 rip) {
+    const BlockInstruction* join = compile_state.findJoin(rip);
+    if (!join || !join->join_offset) {
+        return false;
+    }
+
+    emitJumpToJoin(*join->join_offset, compile_state.block_state);
+    return true;
+}
+
+void Recompiler::emitJumpToJoin(u32 join_offset, const BlockState& state) {
+    ASSERT(state.pushpop_offset == 0 && state.dirty_upper_gprs == 0);
+    ASSERT(!compile_state.mode32 || compile_state.block_start_rip <= UINT32_MAX);
+    if (state.ripreg_value != compile_state.block_start_rip) {
+        biscuit::GPR ripreg = Allocations::RIP();
+        addi(ripreg, ripreg, compile_state.block_start_rip - state.ripreg_value);
+    }
+    const i64 offset = (i64)(getBlockStart() + join_offset) - (i64)as.GetCursorPointer();
+    ASSERT(IsValidJTypeImm(offset));
+    as.J((i32)offset);
 }
 
 void Recompiler::discardSideExits() {
@@ -4179,6 +4274,24 @@ bool Recompiler::patchBlockEntry(u64 host_address) {
     ASSERT(((u64)address & 0x3) == 0);
     const u32 word = patchedBlockEntryWord();
     return __atomic_exchange_n(address, word, __ATOMIC_SEQ_CST) != word;
+}
+
+void Recompiler::patchLoopHeads(const BlockMetadata* block, u64 code) {
+    u32 safepoint;
+    Assembler tas((u8*)&safepoint, 4);
+    tas.LD(x0, (i32)Safepoint::LoopHead, Allocations::threadStatePointer());
+    const u32 word = patchedBlockEntryWord();
+    u64 host_address = code;
+    for (u32 i = 0; i < block->count; i++) {
+        // On the first instruction, skip the entry safepoint to check for a loop head safepoint
+        const u64 rip = i == 0 ? code + sizeof(u32) : host_address;
+        const bool aligned = (rip & 0x3) == 0;
+        const bool is_loop_head = aligned && __atomic_load_n((u32*)rip, __ATOMIC_RELAXED) == safepoint;
+        if (is_loop_head) {
+            __atomic_store_n((u32*)rip, word, __ATOMIC_SEQ_CST);
+        }
+        host_address += block->translation_sizes[i].riscv_instructions_size;
+    }
 }
 
 bool Recompiler::isBlockEntryPatched(u64 host_address) {

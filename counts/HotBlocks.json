@@ -115,6 +115,7 @@
         "instruction_count": 237,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
+            "LD              zero, state, 0xfffffff0(-16)",
             "ADD             ra, rbp, r11",
             "ADDI            ra, ra, 0xfffffff0(-16)",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
@@ -346,8 +347,7 @@
             "SLT             t2, ra, rdi",
             "XOR             of, of, t2",
             "ADDI            rdi, ra, 0x0(0)",
-            "ADDI            t5, zero, 0x0(0)",
-            "BEQ             zf, zero, 0xfffffc5c(-932)",
+            "BEQ             zf, zero, 0xfffffc60(-928)",
             "ADDI            rip, rip, 0x1d2(466)",
             "LD              t6, sp, 0x18(24)",
             "JALR            t5, t6, 0x0(0)"
@@ -357,6 +357,7 @@
         "instruction_count": 267,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
+            "LD              zero, state, 0xfffffff0(-16)",
             "LUI             t1, 0xb3(179)",
             "ADDIW           t1, t1, 0x239(569)",
             "ADD             ra, rip, t1",
@@ -618,8 +619,7 @@
             "SLT             of, zero, rbp",
             "SLT             t1, ra, rsi",
             "XOR             of, of, t1",
-            "ADDI            t5, zero, 0x0(0)",
-            "BEQ             zf, zero, 0xfffffbe4(-1052)",
+            "BEQ             zf, zero, 0xfffffbe8(-1048)",
             "ADDI            rip, rip, 0x223(547)",
             "LD              t6, sp, 0x18(24)",
             "JALR            t5, t6, 0x0(0)"
@@ -771,6 +771,7 @@
         "instruction_count": 288,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
+            "LD              zero, state, 0xfffffff0(-16)",
             "ADDI            ra, rdi, 0xfffffff8(-8)",
             "ADD.UW          ra, ra, zero",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
@@ -1052,8 +1053,7 @@
             "SLTIU           zf, zf, 0x1(1)",
             "SRLIW           sf, ra, 0x1f(31)",
             "ADD.UW          rbx, ra, zero",
-            "ADDI            t5, zero, 0x0(0)",
-            "BEQ             zf, zero, 0xfffffb94(-1132)",
+            "BEQ             zf, zero, 0xfffffb98(-1128)",
             "ADDI            rip, rip, 0x16f(367)",
             "ADD.UW          rip, rip, zero",
             "LD              t6, sp, 0x20(32)",
@@ -1064,6 +1064,7 @@
         "instruction_count": 163,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
+            "LD              zero, state, 0xfffffff0(-16)",
             "ADD.UW          ra, rbp, zero",
             "LWU             rcx, ra, 0xffffffec(-20)",
             "LWU             rsi, rcx, 0x0(0)",
@@ -1220,8 +1221,7 @@
             "ADD.UW          rcx, rcx, zero",
             "ADD.UW          rcx, rcx, zero",
             "OR              ra, cf, zf",
-            "ADDI            t5, zero, 0x0(0)",
-            "BEQ             ra, zero, 0xfffffd88(-632)",
+            "BEQ             ra, zero, 0xfffffd8c(-628)",
             "ADDI            rip, rip, 0xc4(196)",
             "ADD.UW          rip, rip, zero",
             "LD              t6, sp, 0x20(32)",

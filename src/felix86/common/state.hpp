@@ -27,6 +27,19 @@ constexpr u64 address_cache_size = (1 << address_cache_bits) * sizeof(AddressCac
 constexpr u64 deferred_fault_page_offset = 4096;
 constexpr u64 address_cache_offset = address_cache_size + deferred_fault_page_offset;
 
+enum class Safepoint : i32 {
+    // Regular safepoint
+    Normal = -8,
+    // Safepoint in the middle of a block on a backedge
+    // In these safepoints the RIP is not correct (so as to avoid addi instructions on backedge jumps)
+    // and needs to be corrected in the signal handler. Also patchLoopHeads searches these safepoints to replace
+    // when code is invalidated.
+    LoopHead = -16,
+    // Safepoint after a syscall instruction
+    // Used to restart the syscall when interrupted if necessary
+    AfterSyscall = -24,
+};
+
 // We statically allocate 8 FPRs and 8 Vecs for x87 and MMX. But in x86 they share the same registers.
 // For this reason we need to have a way to communicate to signal handlers which registers hold the correct values.
 // For now, the dispatcher will always assume FPRs hold the correct values so blocks must restore state to x87 when finished.
