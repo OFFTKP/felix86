@@ -40,7 +40,15 @@ static bool flag_passthrough(const ZydisDecodedInstruction& instruction) {
     case ZYDIS_MNEMONIC_SHLD:
     case ZYDIS_MNEMONIC_SHR:
     case ZYDIS_MNEMONIC_SHRD:
-    case ZYDIS_MNEMONIC_SAR:
+    case ZYDIS_MNEMONIC_SAR: {
+        const auto& count = instruction.raw.imm[0];
+        if (count.size == 0) {
+            // Shift-by-1 opcodes
+            return instruction.opcode != 0xD0 && instruction.opcode != 0xD1;
+        }
+        const u8 mask = instruction.operand_width == 64 ? 63 : 31;
+        return (count.value.u & mask) == 0;
+    }
     case ZYDIS_MNEMONIC_ROL:
     case ZYDIS_MNEMONIC_ROR:
     case ZYDIS_MNEMONIC_RCL:
