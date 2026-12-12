@@ -451,19 +451,13 @@ static u8 get_instruction_length(ThreadState* state, BlockMetadata& metadata, u6
 }
 
 static u64 get_actual_rip(ThreadState* state, BlockMetadata& metadata, u64 fault_pc) {
-    const u64 start_guest_address = metadata.guest_address.rip();
-    size_t index = get_instruction_index(state, metadata, fault_pc);
-    if (index == metadata.count) {
-        ERROR("Couldn't find RIP for block of RIP %lx and PC: %lx and fault PC: %lx", start_guest_address,
-              (u64)state->recompiler->getCodeCache().getBlockCode(&metadata), fault_pc);
-        return 0;
+    CodeCache& code_cache = state->recompiler->getCodeCache();
+    const u64 rip = code_cache.getGuestRip(&metadata, fault_pc);
+    if (rip == 0) {
+        ERROR("Couldn't find RIP for block of RIP %lx and PC: %lx and fault PC: %lx", metadata.guest_address.rip(),
+              (u64)code_cache.getBlockCode(&metadata), fault_pc);
     }
-
-    u64 guest_address = start_guest_address;
-    for (size_t i = 0; i < index; i++) {
-        guest_address += metadata.translation_sizes[i].x86_instruction_size;
-    }
-    return guest_address;
+    return rip;
 }
 
 #ifndef REG_PC
@@ -1389,7 +1383,10 @@ static bool handle_scan_ahead_fault(ThreadState* current_state, siginfo_t* info,
 static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, ucontext_t* context, u64 pc) {
     // We used to check if the faulting instruction is the safepoint instruction, but that can get patched away
     // if the block is invalidated, so check if we are at the deferred fault page address instead
-    if (info->si_addr != (u8*)current_state - 8) {
+    const bool normal = info->si_addr == (u8*)current_state + (i32)Safepoint::Normal;
+    const bool loop_head = info->si_addr == (u8*)current_state + (i32)Safepoint::LoopHead;
+    const bool after_syscall = info->si_addr == (u8*)current_state + (i32)Safepoint::AfterSyscall;
+    if (!normal && !loop_head && !after_syscall) {
         // Not in a safepoint, don't handle signal now
         // Return. If no host signal handler picks up this signal, then it will be deferred
         return false;
@@ -1417,18 +1414,10 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
         sig = __builtin_ctzll(current_state->effective_deferred_signals);
 
         if (current_state->syscall_restart == SyscallRestart::RestartAlways || current_state->syscall_restart == SyscallRestart::RestartIfSaRestart) {
-            // Check if previous instruction is FELIX86_HINT_SAFEPOINT_SYSCALL, i.e. if this safepoint is right after a syscall
-            u32 expected_previous_instruction;
-            {
-                Assembler tas((u8*)&expected_previous_instruction, sizeof(u32));
-                tas.SLTIU(x0, x0, FELIX86_HINT_SAFEPOINT_SYSCALL);
-            }
-
-            u32 actual_previous_instruction = *(u32*)(pc - 4);
             RegisteredSignal* signal = SignalHandlerTable::getRegisteredSignal(current_state->signal_table, sig + 1);
             bool restart = current_state->syscall_restart == SyscallRestart::RestartAlways || (signal->flags & SA_RESTART);
             if (restart) {
-                ASSERT_MSG(expected_previous_instruction == actual_previous_instruction, "Not at syscall safepoint?");
+                ASSERT_MSG(after_syscall, "Not at syscall safepoint?");
                 u64* regs = get_regs(context);
                 // Set RIP to RIP - 2 to go back to the syscall instruction and restore the RAX
                 // We do this in the context and then prepare_guest_signal will pick it up
@@ -1458,6 +1447,14 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
         }
     }
 
+    u64& ripreg = get_regs(context)[Allocations::RIP().Index()];
+    const u64 block_ripreg = ripreg;
+    if (loop_head && (is_signal || poked)) {
+        BlockMetadata* metadata = get_block_metadata(current_state, pc);
+        ASSERT(metadata);
+        ripreg = get_actual_rip(current_state, *metadata, pc);
+    }
+
     if (poked) {
         QSBR::enter_quiescent_state();
     }
@@ -1485,6 +1482,13 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
     if (poked && get_pc(context) == pc) {
         // We were poked and there's no pending signal, go back to the dispatcher as our block may no longer exist
         set_pc(context, current_state->recompiler->getCompileNext(current_state->ctx.Mode32()));
+    }
+
+    if (loop_head && get_pc(context) == pc) {
+        // If PC didn't change and we are returning to the code instead of the dispatcher
+        // (which can happen if signal was ignored for example) then set the RIP back to
+        // block start as is expected at loop heads
+        ripreg = block_ripreg;
     }
     return true;
 }

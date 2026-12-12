@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Zydis/Zydis.h>
+#include <optional>
 #include "felix86/common/types.hpp"
 
 using OperandArray = ZydisDecodedOperand[ZYDIS_MAX_OPERAND_COUNT];
@@ -16,4 +17,6 @@ struct BlockInstruction {
     ZydisAccessedFlagsMask flags_needed_after = ALL_CPUFLAGS;
     u16 elidable_zext32 = 0;
     u16 full_gpr_writes = 0xFFFF;
+    bool is_join = false;
+    std::optional<u32> join_offset;
 };

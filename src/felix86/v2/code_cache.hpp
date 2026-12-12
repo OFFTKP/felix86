@@ -35,6 +35,7 @@ struct PublishInfo {
     const u16* dirty_upper_gprs;
     bool mode32;
     bool self_validating;
+    bool has_loop_heads;
 };
 
 using InterruptibleSyscallFunc = u64 (*)(u64* effective_deferred_signals, u64 nr, u64 arg1, u64 arg2, u64 arg3, u64 arg4, u64 arg5, u64 arg6);
@@ -60,7 +61,8 @@ struct BlockMetadata {
     u32 count : 24;          // instruction count
     u32 self_validating : 1; // whether it's a sv block
     u32 has_dirty_upper : 1;
-    u32 unused : 6;
+    u32 has_loop_heads : 1;
+    u32 unused : 5;
     TaggedAddress guest_address;
     // This gives us a count of x86 instructions per block, the size of each instruction
     // and the size of the risc-v instructions used to translate it
@@ -193,6 +195,8 @@ struct CodeCache {
     }
 
     BlockMetadata* getBlockByHostPc(u64 host_pc);
+
+    u64 getGuestRip(BlockMetadata* block, u64 host_pc);
 
     void addPendingLink(TaggedAddress address, u64 link) {
         pending_links[address].push_back(link);

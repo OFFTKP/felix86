@@ -80,6 +80,7 @@ BlockMetadata* CodeCache::writeBlock(u8* code, u64 code_size, u8* record, const 
     metadata->guest_address = TaggedAddress::make(info.guest_rip, info.mode32);
     metadata->self_validating = info.self_validating;
     metadata->has_dirty_upper = info.dirty_upper_gprs != nullptr;
+    metadata->has_loop_heads = info.has_loop_heads;
     metadata->unused = 0;
     std::copy(info.translation_sizes, info.translation_sizes + info.translation_count, metadata->translation_sizes);
     if (info.dirty_upper_gprs) {
@@ -156,7 +157,25 @@ int CodeCache::invalidateRange(u64 start, u64 end, InvalidationKind kind, std::v
 }
 
 bool CodeCache::invalidateBlock(BlockMetadata* block) {
-    return Recompiler::patchBlockEntry((u64)getBlockCode(block));
+    const u64 code = (u64)getBlockCode(block);
+    if (block->has_loop_heads) {
+        Recompiler::patchLoopHeads(block, code);
+    }
+    return Recompiler::patchBlockEntry(code);
+}
+
+u64 CodeCache::getGuestRip(BlockMetadata* block, u64 host_pc) {
+    u64 host_address = (u64)getBlockCode(block);
+    u64 rip = block->guest_address.rip();
+    for (u32 i = 0; i < block->count; i++) {
+        const u64 size = block->translation_sizes[i].riscv_instructions_size;
+        if (host_pc >= host_address && host_pc < host_address + size) {
+            return rip;
+        }
+        host_address += size;
+        rip += block->translation_sizes[i].x86_instruction_size;
+    }
+    return 0;
 }
 
 void CodeCache::lockBeforeFork() {

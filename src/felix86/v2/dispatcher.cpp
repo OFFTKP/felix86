@@ -254,8 +254,7 @@ static void emitDispatcherCore(biscuit::Assembler& as, CodeCachePointers& pointe
 
     as.Bind(&leave);
     CommonEmit::restoreGuestState(as, scratches, true);
-    as.SLTIU(x0, x0, FELIX86_HINT_SAFEPOINT_SYSCALL);
-    as.LD(x0, -8, Allocations::threadStatePointer());
+    as.LD(x0, (i32)Safepoint::AfterSyscall, Allocations::threadStatePointer());
     as.J(&compile_next_skip_address_cache_label);
 
     as.Bind(&restore_and_compile_next);
