@@ -1891,7 +1891,9 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 kno
             as.ANDI(gpr8, reg, 0xff);
         }
         as.ANDI(dest, dest, ~0xff);
-        as.OR(dest, dest, gpr8);
+        if (gpr8 != x0) {
+            as.OR(dest, dest, gpr8);
+        }
         if (known_width > 8) {
             popScratch();
         }
@@ -1908,7 +1910,9 @@ void Recompiler::setGPR(x86_ref_e ref, x86_size_e size, biscuit::GPR reg, u8 kno
         }
         as.RORI(dest, dest, 8);
         as.ANDI(dest, dest, ~0xFF);
-        as.OR(dest, dest, gpr8);
+        if (gpr8 != x0) {
+            as.OR(dest, dest, gpr8);
+        }
         as.RORI(dest, dest, 56);
         if (known_width > 8) {
             popScratch();
@@ -3614,15 +3618,16 @@ void Recompiler::insertLow16(biscuit::GPR dest, biscuit::GPR value16) {
     if (!compile_state.scratches.hasScratch()) {
         as.SRLI(dest, dest, 16);
         as.SLLI(dest, dest, 16);
-        as.OR(dest, dest, value16);
-        return;
+    } else {
+        biscuit::GPR mask = scratch();
+        as.LUI(mask, 0xFFFF0);
+        as.AND(dest, dest, mask);
+        popScratch();
     }
 
-    biscuit::GPR mask = scratch();
-    as.LUI(mask, 0xFFFF0);
-    as.AND(dest, dest, mask);
-    as.OR(dest, dest, value16);
-    popScratch();
+    if (value16 != x0) {
+        as.OR(dest, dest, value16);
+    }
 }
 
 void Recompiler::xori(biscuit::GPR dst, biscuit::GPR src, u64 imm) {
