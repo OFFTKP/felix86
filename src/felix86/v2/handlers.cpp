@@ -1346,6 +1346,7 @@ FAST_HANDLE(MOV) {
 }
 
 static void updatePSZ(Recompiler& rec, u64 rip, biscuit::GPR result, const ZydisDecodedOperand& dst) {
+    ASSERT(dst.type == ZYDIS_OPERAND_TYPE_REGISTER);
     x86_size_e size = rec.getSize(&dst);
     if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
         rec.updateParity(result);
@@ -2696,8 +2697,7 @@ FAST_HANDLE(AND) {
         as.AND(result, dst, src);
         writeback = false;
     } else {
-        bool dst_raw = dst_is_reg && operands[0].size == 32 && !(src_is_imm && (i32)operands[1].imm.value.s < 0);
-        dst = dst_raw ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
+        dst = rec.getGPR(&operands[0]);
         as.AND(result, dst, src);
     }
 
