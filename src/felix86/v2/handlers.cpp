@@ -4300,6 +4300,10 @@ FAST_HANDLE(JMP) {
     case ZYDIS_OPERAND_TYPE_IMMEDIATE: {
         u64 displacement = rec.sextImmediate(rec.getImmediate(&operands[0]), operands[0].imm.size);
         u64 address = rip + instruction.length + displacement;
+        if (rec.jumpToJoin(address)) {
+            break;
+        }
+
         u64 offset = (rip - rec.getCurrentRipregValue()) + instruction.length + displacement;
         biscuit::GPR ripreg = Allocations::RIP();
         rec.addi(ripreg, ripreg, offset);
@@ -6206,10 +6210,7 @@ FAST_HANDLE(SYSCALL) {
     // RIP in the guest ucontext_t
     rec.addi(ripreg, ripreg, instruction.length);
     rec.setCurrentRipregValue(rec.getCurrentRipregValue() + instruction.length);
-    // With this hint we can quickly find out this safepoint is right after a syscall
-    // This tells us we need to check state->restart_syscall so that we can restart the syscall
-    as.SLTIU(x0, x0, FELIX86_HINT_SAFEPOINT_SYSCALL);
-    rec.insertSafepoint();
+    rec.insertSafepoint(Safepoint::AfterSyscall);
     rec.exitIfPendingCacheClear();
 
     if (MODE32) {
@@ -15372,8 +15373,7 @@ FAST_HANDLE(INT) {
 
         rec.setCurrentRipregValue(rec.getCurrentRipregValue() + instruction.length);
         rec.addi(ripreg, ripreg, instruction.length);
-        as.SLTIU(x0, x0, FELIX86_HINT_SAFEPOINT_SYSCALL); // See SYSCALL handler
-        rec.insertSafepoint();
+        rec.insertSafepoint(Safepoint::AfterSyscall); // See SYSCALL handler
         rec.exitIfPendingCacheClear();
     } else if (operands[0].imm.value.u == 3) {
         fast_INT3(rec, as, state);

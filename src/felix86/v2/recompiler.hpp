@@ -20,7 +20,6 @@
 #include "felix86/v2/optimizer.hpp"
 #include "felix86/v2/scratch_allocator.hpp"
 
-#define FELIX86_HINT_SAFEPOINT_SYSCALL 0xa5
 #define FELIX86_HINT_GP 0x86
 #define FELIX86_HINT_INT_GP 0x1d
 #define FELIX86_HINT_DIVZERO 0xd0
@@ -171,6 +170,7 @@ struct SideExit {
     biscuit::Label label;
     ptrdiff_t branch_offset;
     u64 target;
+    const BlockInstruction* join;
     BlockState block_state;
     bool x87_reset;
 };
@@ -196,6 +196,7 @@ struct CompileState {
 
     std::vector<SideExit> side_exits;
     bool superblocks_disabled = false;
+    bool has_loop_heads = false;
     ZydisBookkeeping zydis_bookkeeping{};
 
     std::vector<LinkSite> link_sites;
@@ -221,6 +222,10 @@ struct CompileState {
     X87RegCache x87_cache{};
 
     SingleStepMode single_step_mode = SingleStepMode::None;
+
+    BlockInstruction* findInstruction(u64 rip);
+
+    const BlockInstruction* findJoin(u64 rip);
 };
 
 // WARN: don't allocate this struct on the stack as it's quite big due to address_cache and can lead to stack overflow
@@ -260,6 +265,8 @@ struct Recompiler {
     void resetScratch();
 
     void resetBlockState(u64 rip);
+
+    void resetTrackedState();
 
     void flushBlockState(u64 rip);
 
@@ -352,6 +359,8 @@ struct Recompiler {
 
     void emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true);
 
+    bool jumpToJoin(u64 rip);
+
     void zext(biscuit::GPR dest, biscuit::GPR src, x86_size_e size);
 
     u64 zextImmediate(u64 imm, ZyanU8 size);
@@ -397,6 +406,8 @@ struct Recompiler {
 
     static bool isBlockEntryPatched(u64 host_address);
 
+    static void patchLoopHeads(const BlockMetadata* block, u64 code);
+
     static bool shouldSelfValidate(u64 start, u64 end);
 
     static void addSmcHit(u64 rip);
@@ -405,7 +416,7 @@ struct Recompiler {
 
     const u8* selfValidatingBytes(u64 rip, u64 length);
 
-    void insertSafepoint();
+    void insertSafepoint(Safepoint safepoint = Safepoint::Normal);
 
     static void invalidateRangeGlobal(u64 start, u64 end, const char* reason, InvalidationKind kind = InvalidationKind::Reset);
 
@@ -950,6 +961,14 @@ private:
     void emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length);
 
     void bindSideExits(u64 rip);
+
+    void flushDirtyUpperGprs();
+
+    void setRipreg(u64 rip);
+
+    void emitJoin(BlockInstruction& block_instruction);
+
+    void emitJumpToJoin(u32 join_offset, const BlockState& state);
 
     bool emitSideExitStubs();
 
