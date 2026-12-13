@@ -10,6 +10,7 @@
 #include "felix86/common/global.hpp"
 #include "felix86/common/info.hpp"
 #include "felix86/common/utility.hpp"
+#include "felix86/hle/signals.hpp"
 #include "felix86/v2/handlers.hpp"
 #include "felix86/v2/recompiler.hpp"
 
@@ -126,16 +127,28 @@ static void compile(const std::string& input) {
     output.push_back(0x0B);
 
     const size_t guest_size = (output.size() + 0xFFF) & ~0xFFFull;
-    u8* guest = (u8*)mmap(nullptr, guest_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    void* hint = mode32 ? (void*)0x10000000 : nullptr;
+    u8* guest = (u8*)mmap(hint, guest_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (guest == MAP_FAILED) {
         printf("mmap error\n");
+        return;
+    }
+    if (mode32 && (u64)guest + guest_size > (1ull << 32)) {
+        munmap(guest, guest_size);
+        printf("Failed to map guest code below 4 GiB\n");
         return;
     }
     memcpy(guest, output.data(), output.size());
 
     std::unique_ptr<Recompiler> rec = std::make_unique<Recompiler>(true);
     rec->setFlagMode(flag_mode);
-    rec->compileSequence(mode32, (u64)guest, nullptr);
+    SequenceResult result = rec->compileSequence(mode32, (u64)guest, nullptr);
+    if (result == SequenceResult::SideExitOutOfRange) {
+        rec->rewindStagingBuffer();
+        rec->disableSuperblocks();
+        result = rec->compileSequence(mode32, (u64)guest, nullptr);
+    }
+    ASSERT(result == SequenceResult::Compiled);
     const std::vector<TranslationSize>& translation_sizes = rec->getTranslationSizes();
 
     auto print_range = [](u64 start, u64 end, int color_index) {
@@ -198,6 +211,7 @@ void __attribute__((noreturn)) enter_repl() {
     Extensions::Zicclsm = true;
     Handlers::initialize();
     ThreadState::Create(nullptr);
+    Signals::initialize();
     using_history();
     std::string version_full = get_version_full();
     printf("%s - try the command `help`\n", version_full.c_str());

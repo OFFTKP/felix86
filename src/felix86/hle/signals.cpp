@@ -498,6 +498,8 @@ static int sa_ss_flags(ThreadState* state) {
 static u64 get_pc(void* ctx) {
 #ifdef __riscv
     return (u64)((ucontext_t*)ctx)->uc_mcontext.__gregs[REG_PC];
+#elif defined(__x86_64__)
+    return ((ucontext_t*)ctx)->uc_mcontext.gregs[REG_RIP];
 #else
     UNREACHABLE();
     return 0;

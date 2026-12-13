@@ -2,6 +2,7 @@
 #include <bit>
 #include <cstdint>
 #include <linux/fs.h>
+#include <queue>
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -30,6 +31,10 @@
 #include "felix86/v2/optimizer.hpp"
 #include "felix86/v2/recompiler.hpp"
 #include "fmt/format.h"
+
+static constexpr int max_side_exits = 64;
+static constexpr size_t max_superblock_instructions = 256;
+static constexpr u64 max_forward_gap = 128;
 
 static bool fitsInScanPage(u64 rip, u64 start_page) {
     return (rip & ~0xFFFull) == start_page && rip + ZYDIS_MAX_INSTRUCTION_LENGTH <= start_page + 0x1000;
@@ -153,6 +158,15 @@ static BlockEnd get_block_end(const ZydisDecodedInstruction& instruction, bool m
                   (mnemonic == ZYDIS_MNEMONIC_SYSCALL && mode32) || mnemonic == ZYDIS_MNEMONIC_INT1 ||
                   (mnemonic == ZYDIS_MNEMONIC_INT && vector != 3 && vector != 0x80);
     return end;
+}
+
+static bool isDirectJump(const BlockInstruction& current) {
+    const auto mnemonic = current.instruction.mnemonic;
+    return mnemonic >= ZYDIS_MNEMONIC_JB && mnemonic <= ZYDIS_MNEMONIC_JZ && current.operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE;
+}
+
+static u64 jumpTarget(const BlockInstruction& current) {
+    return current.rip + current.instruction.length + current.operands[0].imm.value.s;
 }
 
 static u64 getForwardRipRelativeWrite(const BlockInstruction& current) {
@@ -809,8 +823,10 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         BlockInstruction& block_instruction = compile_state.instructions[index];
         ZydisDecodedInstruction& instruction = block_instruction.instruction;
         ASSERT(instruction.length <= 15);
+        // If we are on a dead path (e.g. after RET/JMP, and no previous or later branch jumps here)
+        // then add the instruction to the translation sizes and move on
         compile_state.translation_sizes[index].x86_instruction_size = instruction.length;
-        if (compile_state.skip_next) {
+        if (!block_instruction.reachable || compile_state.skip_next) {
             compile_state.skip_next = false;
             continue;
         }
@@ -842,7 +858,10 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
 
         resetScratch();
         ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
-        bindSideExits(rip);
+        if (index != 0) {
+            const bool previous_was_fallthrough = compile_state.instructions[index - 1].falls_through;
+            bindSideExits(rip, previous_was_fallthrough);
+        }
 
         if (block_instruction.is_join && index != 0) {
             emitJoin(block_instruction);
@@ -1694,6 +1713,9 @@ void Recompiler::computeElidableZext32() {
     u16 upper_live = 0xFFFF;
     for (size_t i = compile_state.instructions.size(); i-- > 0;) {
         BlockInstruction& block_instruction = compile_state.instructions[i];
+        if (!block_instruction.reachable) {
+            continue;
+        }
         const ZydisDecodedInstruction& instruction = block_instruction.instruction;
         const OperandArray& operands = block_instruction.operands;
         if (!readsOnlyLowHalfOf32BitOperands(instruction, operands)) {
@@ -2540,6 +2562,9 @@ u32 Recompiler::scanLandingBlock(ThreadState* state, u64 initial_rip, u64 rip_ah
                 return 0u;
             }
         }
+        if (rip_ahead + instruction_ahead.length > compile_state.lowest_rip_write) {
+            break;
+        }
         const BlockEnd end = get_block_end(instruction_ahead, compile_state.mode32);
         bool is_jump = end.jump;
         bool is_ret = end.ret;
@@ -2618,273 +2643,297 @@ u32 Recompiler::scanLandingBlock(ThreadState* state, u64 initial_rip, u64 rip_ah
     return changed_this_block & ~used_this_block;
 }
 
-bool Recompiler::scanAhead(u64 rip) {
+bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
+    auto& instructions = compile_state.instructions;
+    instructions.clear();
     compile_state.block_big = false;
-    bool is_single_step = isSingleStepping();
-    u64 initial_rip = rip;
-    u64 lowest_rip_write = UINT64_MAX;
-    compile_state.instructions.clear();
-    compile_state.has_loop_heads = false;
-    struct ScanAccess {
-        size_t index;
-        ZydisAccessedFlagsMask flags_used;
-        ZydisAccessedFlagsMask flags_changed;
-        ZydisAccessedFlagsMask flags_live_out = 0;
-    };
-    std::vector<ScanAccess> scan_entries;
-    bool decode_failed = false;
-    int instrs_left = scan_ahead_budget;
-    bool saw_x87_or_mmx = false;
-    int side_exit_count = 0;
-    std::vector<u64> join_targets;
-    const u64 start_page = rip & ~0xFFFull;
     compile_state.scan_end = rip;
-    while (true) {
-        if (!compile_state.instructions.empty() && checkIfBreakpoint(rip)) {
-            compile_state.block_big = true;
-            break;
-        }
+    const u64 start_page = rip & ~0xFFFull;
+    const u64 limit = std::min<u64>(g_config.max_block_size, 500);
+    const bool single_step = isSingleStepping();
+    auto& lowest_rip_write = compile_state.lowest_rip_write;
+    lowest_rip_write = UINT64_MAX;
+    bool decode_failed = false;
+    bool speculative = false;
+    bool can_grow = true;
+    size_t first_exit = 0;
+    int side_exits = 0;
+    std::priority_queue<u64, std::vector<u64>, std::greater<u64>> pending;
 
-        if (side_exit_count > 0 && !fitsInScanPage(rip, start_page)) {
+    const auto decode_next = [&]() {
+        if (!instructions.empty() && checkIfBreakpoint(rip)) {
+            return false;
+        }
+        if (speculative && !fitsInScanPage(rip, start_page)) {
             // We don't want to speculatively compile into the next page, that gets into headaches because the protections
             // may be different and we don't really wanna have to worry about that or have to check
-            compile_state.block_big = true;
-            break;
+            return false;
         }
 
-        compile_state.instructions.push_back({});
-        const size_t index = compile_state.instructions.size() - 1;
-        BlockInstruction& block_instruction = compile_state.instructions.back();
-        ZydisDecodedInstruction& instruction = block_instruction.instruction;
-        OperandArray& operands = block_instruction.operands;
-        block_instruction.rip = rip;
-        ZydisMnemonic mnemonic = decode(rip, instruction, operands, true);
-        if (side_exit_count > 0 && (mnemonic == ZYDIS_MNEMONIC_INVALID || !canCompileSpeculatively(instruction, operands))) {
+        auto& current = instructions.emplace_back();
+        current.rip = rip;
+        auto& instruction = current.instruction;
+        const auto mnemonic = decode(rip, instruction, current.operands, true);
+        if (speculative && (mnemonic == ZYDIS_MNEMONIC_INVALID || !canCompileSpeculatively(instruction, current.operands))) {
             // Also stop speculatively compiling on weird or invalid instructions as we may be compiling garbage
-            compile_state.instructions.pop_back();
-            compile_state.scan_end = rip;
-            compile_state.block_big = true;
-            break;
+            instructions.pop_back();
+            return false;
         }
-
         if (mnemonic == ZYDIS_MNEMONIC_INVALID) {
             instruction.mnemonic = ZYDIS_MNEMONIC_UD2;
             instruction.length = 1;
-            mnemonic = ZYDIS_MNEMONIC_UD2;
             decode_failed = true;
-            compile_state.scan_end = rip + 1;
-            break;
         }
 
-        compile_state.scan_end = rip + instruction.length;
-
-        if (checkIfBreakpoint(rip)) {
-            break;
+        if (rip + instruction.length > lowest_rip_write) {
+            IMPORTANT("Inline SMC detected, block at %lx writes to %lx", compile_state.block_start_rip, lowest_rip_write);
+            instructions.pop_back();
+            return false;
         }
+        rip += instruction.length + invlpg_data_size(instruction, current.operands, rip);
+        return true;
+    };
 
-        if (instruction.meta.isa_ext == ZYDIS_ISA_EXT_X87 || mnemonic == ZYDIS_MNEMONIC_FISTTP || is_mmx_operand(operands[0]) ||
-            is_mmx_operand(operands[1])) {
-            // Disable superblocks on x87 for now
-            saw_x87_or_mmx = true;
-        }
-
-        bool too_big = compile_state.instructions.size() > std::min(g_config.max_block_size, (u64)500);
-        const BlockEnd end = get_block_end(instruction, compile_state.mode32);
-        bool is_jump = end.jump;
-        bool is_ret = end.ret;
-        bool is_call = end.call;
-        bool is_illegal = end.illegal;
-        bool is_int3 = end.int3;
-        bool is_guest_exit = mnemonic == ZYDIS_MNEMONIC_INVLPG && operands[0].mem.base == ZYDIS_REGISTER_RDX;
-
-        if (is_single_step) {
-            compile_state.block_big = !(is_jump || is_ret || is_call || is_illegal || is_int3 || is_guest_exit);
-            break;
-        }
-
-        if (compile_state.instructions.size() > 1 && rip + instruction.length > lowest_rip_write) {
-            IMPORTANT("Inline SMC detected, block at %lx writes to %lx", initial_rip, lowest_rip_write);
-            compile_state.block_big = true;
-            compile_state.instructions.pop_back();
-            compile_state.scan_end = rip;
-            break;
-        }
-
-        lowest_rip_write = std::min(lowest_rip_write, getForwardRipRelativeWrite(block_instruction));
-
-        if (g_config.unsafe_flags && !g_config.paranoid) {
-            if (is_call || is_ret) {
-                // Pretend that the call/ret changes the flags so that we don't calculate the flags
-                // This is most often the case so it's a good optimization.
-                scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
-                break;
-            }
-        }
-
-        if (instruction.mnemonic == ZYDIS_MNEMONIC_INVLPG) {
-            // Don't calculate any flags
-            if (!g_config.paranoid) {
-                scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = ALL_CPUFLAGS});
-            }
-            if (is_guest_exit) {
-                break;
-            }
-
-            const u64 data_size = invlpg_data_size(instruction, operands, rip);
-            if (data_size != 0) {
-                rip += instruction.length + data_size;
+    const auto next_path = [&]() -> std::optional<size_t> {
+        while (!pending.empty()) {
+            const u64 target = pending.top();
+            pending.pop();
+            if (target < rip) {
+                auto* entry = compile_state.findInstruction(target);
+                if (entry && !entry->reachable) {
+                    return entry - instructions.data();
+                }
                 continue;
             }
-        }
-
-        if (instruction.attributes & ZYDIS_ATTRIB_CPUFLAG_ACCESS) {
-            ZydisAccessedFlagsMask flags_used = 0;
-            ZydisAccessedFlagsMask flags_changed = 0;
-            u32 changed =
-                instruction.cpu_flags->modified | instruction.cpu_flags->set_0 | instruction.cpu_flags->set_1 | instruction.cpu_flags->undefined;
-            u32 used = instruction.cpu_flags->tested;
-            bool passthrough = flag_passthrough(instruction);
-            flags_used |= used & ALL_CPUFLAGS;
-            if (!passthrough) {
-                flags_changed |= changed & ALL_CPUFLAGS;
+            if (!can_grow || target - rip > max_forward_gap) {
+                return std::nullopt;
             }
-            scan_entries.push_back({.index = index, .flags_used = flags_used, .flags_changed = flags_changed});
+            while (rip < target) {
+                if (instructions.size() > limit || !decode_next()) {
+                    return std::nullopt;
+                }
+            }
+            if (rip != target || instructions.size() > limit) {
+                return std::nullopt;
+            }
+            return instructions.size();
         }
+        return std::nullopt;
+    };
 
-        if (too_big) {
-            if (is_jump || is_ret || is_call || is_illegal || is_int3) {
-                // If a jump/ret/call/... that would end the block anyway, don't mark this block as big
-                // This way if current_block_big == true we know that it doesn't end in a block-ending instruction
-                compile_state.block_big = false;
-            } else {
-                // Similar to jumps, all flags will be calculated as the scanned instructions end here
-                compile_state.block_big = true;
+    const auto end_at_first_exit = [&]() {
+        ASSERT(first_exit > 0);
+        instructions.resize(first_exit);
+        instructions.back().falls_through = false;
+        compile_state.scan_end = instructions.back().rip + instructions.back().instruction.length;
+        compile_state.block_big = false;
+    };
+
+    for (std::optional<size_t> start = 0; start; start = next_path()) {
+        for (size_t index = *start;; index++) {
+            if (index == instructions.size() && !decode_next()) {
+                can_grow = false;
                 break;
             }
-        }
-
-        if (is_jump || is_ret || is_call || is_illegal || is_int3) {
-            if (is_jump && !is_call && operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
-                const u64 target = rip + instruction.length + sextImmediate(getImmediate(&operands[0]), operands[0].imm.size);
-                const bool is_jcc = mnemonic >= ZYDIS_MNEMONIC_JB && mnemonic <= ZYDIS_MNEMONIC_JZ;
-                if (target == initial_rip || (is_jcc && target > initial_rip && target <= rip)) {
-                    join_targets.push_back(target);
-                }
+            auto& current = instructions[index];
+            if (current.reachable) {
+                break;
+            }
+            current.reachable = true;
+            const bool at_end = index + 1 == instructions.size();
+            if (at_end) {
+                compile_state.scan_end = rip;
+            }
+            const auto& instruction = current.instruction;
+            const auto& operands = current.operands;
+            const auto mnemonic = instruction.mnemonic;
+            const BlockEnd end = get_block_end(instruction, compile_state.mode32);
+            const bool guest_exit = mnemonic == ZYDIS_MNEMONIC_INVLPG && operands[0].mem.base == ZYDIS_REGISTER_RDX;
+            const bool terminal = end.jump || end.ret || end.call || end.illegal || end.int3 || guest_exit;
+            current.falls_through = !terminal;
+            if (single_step || checkIfBreakpoint(current.rip) || decode_failed) {
+                can_grow = false;
+                break;
             }
 
-            volatile bool extend_block = false;
-            if (g_config.scan_ahead_multi && !g_config.paranoid && !compile_state.block_self_validating && !is_ret && !is_call && !is_illegal &&
-                !is_int3 && operands[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
-                // In some cases, the program may deliberately jump to a bad location
-                // This was seen in a Ubisoft installer, for example. Now, we could use Mapper::is_guest_address,
-                // but these cases are so exceptionally rare that it is not worth the locked semaphore
-                // So instead, set a jump buffer so that if our scan ahead faults we skip it.
-                ThreadState* state = ThreadState::Get();
-                int ret = sigsetjmp(state->scan_ahead_buffer, 0);
-                if (ret == 0) {
-                    // We need to see where the jump will land, and scan some of its instructions
-                    // If all the landing places overwrite the flags (1 landing spot for jmp, 2 for jcc)
-                    // then we can skip those flag calculations
-
-                    u32 thrashed_ahead = 0;
-                    if (mnemonic == ZYDIS_MNEMONIC_JMP) {
-                        u64 immediate = sextImmediate(getImmediate(&operands[0]), operands[0].imm.size);
-                        u64 rip_ahead = rip + instruction.length + immediate;
-                        state->in_scan_ahead = true;
-                        thrashed_ahead = scanLandingBlock(state, initial_rip, rip_ahead, scan_ahead_depth, instrs_left);
-                        state->scan_ahead_address = 0;
-                        state->in_scan_ahead = false;
-                    } else if (instruction.mnemonic >= ZYDIS_MNEMONIC_JB && instruction.mnemonic <= ZYDIS_MNEMONIC_JZ) {
-                        ASSERT(instruction.mnemonic != ZYDIS_MNEMONIC_JKZD);
-                        ASSERT(instruction.mnemonic != ZYDIS_MNEMONIC_JKNZD);
-                        u64 immediate = sextImmediate(getImmediate(&operands[0]), operands[0].imm.size);
-                        u64 rip_ahead_false = rip + instruction.length;
-                        u64 rip_ahead_true = rip_ahead_false + immediate;
-                        bool is_cxz = instruction.mnemonic == ZYDIS_MNEMONIC_JCXZ || instruction.mnemonic == ZYDIS_MNEMONIC_JECXZ ||
-                                      instruction.mnemonic == ZYDIS_MNEMONIC_JRCXZ;
-                        bool can_extend = g_config.superblocks && !compile_state.superblocks_disabled && !too_big && !saw_x87_or_mmx && !is_cxz &&
-                                          side_exit_count < 16 && compile_state.instructions.size() < 128;
-                        if (can_extend) {
-                            state->in_scan_ahead = true;
-                            u32 thrashed_true = scanLandingBlock(state, initial_rip, rip_ahead_true, scan_ahead_depth, instrs_left);
-                            state->scan_ahead_address = 0;
-                            state->in_scan_ahead = false;
-                            ASSERT(!scan_entries.empty() && scan_entries.back().index == index);
-                            scan_entries.back().flags_live_out = ALL_CPUFLAGS & ~thrashed_true;
-                            extend_block = true;
-                        } else {
-                            // For the flags to not be calculated they need to be overwritten in both paths
-                            state->in_scan_ahead = true;
-                            thrashed_ahead = scanLandingBlock(state, initial_rip, rip_ahead_false, scan_ahead_depth, instrs_left) &
-                                             scanLandingBlock(state, initial_rip, rip_ahead_true, scan_ahead_depth, instrs_left);
-                            state->scan_ahead_address = 0;
-                            state->in_scan_ahead = false;
-                        }
-                    } else {
-                        break;
-                    }
-
-                    // Now for each flag that is thrashed ahead add a flag overwrite access to
-                    // trick the instruction handlers into not emitting this flag
-                    // If the JCC actually uses the flag, that's fine because the flag access will be after the usage
-                    // so the instruction handler will emit that flag
-                    if (!extend_block) {
-                        scan_entries.push_back({.index = index, .flags_used = 0, .flags_changed = (thrashed_ahead & ALL_CPUFLAGS)});
-                    }
-                } else {
-                    // The scan ahead faulted
-                    state->in_scan_ahead = false;
-                    state->scan_ahead_address = 0;
-                    u64 sigsegv = 1 << (SIGSEGV - 1);
-                    // We don't save signal mask in sigsetjmp as it would cost a syscall per block, we just
-                    // unblock the SIGSEGV signal that the signal handler blocked on fault
-                    ASSERT(syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &sigsegv, nullptr, sizeof(u64)) == 0);
-                }
+            lowest_rip_write = std::min(lowest_rip_write, getForwardRipRelativeWrite(current));
+            if (lowest_rip_write < rip) {
+                end_at_first_exit();
+                return true;
             }
 
-            if (extend_block) {
-                side_exit_count++;
-                rip += instruction.length;
+            const bool is_x87 = instruction.meta.isa_ext == ZYDIS_ISA_EXT_X87 || mnemonic == ZYDIS_MNEMONIC_FISTTP;
+            if (is_x87 || is_mmx_operand(operands[0]) || is_mmx_operand(operands[1])) {
+                // Disable superblocks on x87 for now
+                superblocks = false;
+            }
+            if (!terminal) {
+                if (at_end && instructions.size() > limit) {
+                    // Similar to jumps, all flags will be calculated as the scanned instructions end here
+                    can_grow = false;
+                    break;
+                }
                 continue;
             }
 
-            break;
-        }
+            if (!first_exit) {
+                first_exit = index + 1;
+            }
+            const bool is_jmp = mnemonic == ZYDIS_MNEMONIC_JMP;
+            const bool is_cxz = mnemonic == ZYDIS_MNEMONIC_JCXZ || mnemonic == ZYDIS_MNEMONIC_JECXZ || mnemonic == ZYDIS_MNEMONIC_JRCXZ;
+            const bool is_jcc = isDirectJump(current) && !is_jmp && !is_cxz;
+            const bool within_limits = index + 1 <= limit && index + 1 < max_superblock_instructions;
+            const bool can_extend =
+                superblocks && g_config.scan_ahead_multi && within_limits && instruction.meta.branch_type != ZYDIS_BRANCH_TYPE_FAR;
+            const bool needs_exit = is_jcc || is_jmp;
+            const bool at_exit_limit = needs_exit && side_exits == max_side_exits;
+            if (!can_extend || at_exit_limit || (!needs_exit && !end.ret)) {
+                if (at_end) {
+                    can_grow = false;
+                } else if (at_exit_limit || (end.jump && !end.ret && !end.call && !is_jmp)) {
+                    end_at_first_exit();
+                    return true;
+                }
+                break;
+            }
 
-        rip += instruction.length;
+            if (needs_exit) {
+                side_exits++;
+                if (isDirectJump(current)) {
+                    const u64 target = jumpTarget(current);
+                    if (target > compile_state.block_start_rip && fitsInScanPage(target, start_page)) {
+                        pending.push(target);
+                    }
+                }
+            }
+
+            speculative = true;
+            if (!is_jcc) {
+                break;
+            }
+            current.falls_through = true;
+        }
+    }
+
+    while (!instructions.back().reachable) {
+        instructions.pop_back();
+    }
+    auto& last = instructions.back();
+    if (isDirectJump(last)) {
+        last.falls_through = false;
+    }
+    // If a jump/ret/call/... that would end the block anyway, don't mark this block as big
+    // This way if current_block_big == true we know that it doesn't end in a block-ending instruction
+    compile_state.block_big = last.falls_through && !checkIfBreakpoint(last.rip);
+    return !decode_failed;
+}
+
+bool Recompiler::scanAhead(u64 rip) {
+    const bool allow_speculation = !g_config.paranoid && !compile_state.block_self_validating;
+    bool superblocks = allow_speculation && g_config.superblocks && !compile_state.superblocks_disabled;
+    const bool decoded = discoverInstructions(rip, superblocks);
+    analyzeFlags(allow_speculation && g_config.scan_ahead_multi);
+    markLoopHeads(superblocks);
+    return decoded;
+}
+
+void Recompiler::markLoopHeads(bool superblocks) {
+    compile_state.has_loop_heads = false;
+    if (compile_state.block_self_validating || isSingleStepping()) {
+        return;
+    }
+    for (const auto& current : compile_state.instructions) {
+        if (!current.reachable) {
+            continue;
+        }
+        const auto& instruction = current.instruction;
+        if (instruction.meta.branch_type == ZYDIS_BRANCH_TYPE_NONE || instruction.mnemonic == ZYDIS_MNEMONIC_CALL ||
+            current.operands[0].type != ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            continue;
+        }
+        const u64 target = jumpTarget(current);
+        if (target != compile_state.block_start_rip && (!superblocks || !isDirectJump(current) || target > current.rip)) {
+            continue;
+        }
+        if (auto* entry = compile_state.findInstruction(target); entry && entry->reachable) {
+            entry->is_join = true;
+            compile_state.has_loop_heads = true;
+        }
+    }
+}
+
+u32 Recompiler::scanBranchFlags(const BlockInstruction& branch, int& instrs_left) {
+    ThreadState* state = ThreadState::Get();
+    // In some cases, the program may deliberately jump to a bad location
+    // This was seen in a Ubisoft installer, for example. Now, we could use Mapper::is_guest_address,
+    // but these cases are so exceptionally rare that it is not worth the locked semaphore
+    // So instead, set a jump buffer so that if our scan ahead faults we skip it.
+    if (sigsetjmp(state->scan_ahead_buffer, 0) != 0) {
+        // The scan ahead faulted
+        state->in_scan_ahead = false;
+        state->scan_ahead_address = 0;
+        u64 sigsegv = 1 << (SIGSEGV - 1);
+        // We don't save signal mask in sigsetjmp as it would cost a syscall per block, we just
+        // unblock the SIGSEGV signal that the signal handler blocked on fault
+        ASSERT(syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &sigsegv, nullptr, sizeof(u64)) == 0);
+        return ALL_CPUFLAGS;
+    }
+
+    // We need to see where the jump will land, and scan some of its instructions
+    // If all the landing places overwrite the flags (1 landing spot for jmp, 2 for jcc)
+    // then we can skip those flag calculations
+    const u64 start = compile_state.block_start_rip;
+    const u64 next = branch.rip + branch.instruction.length;
+    state->in_scan_ahead = true;
+    u32 changed = scanLandingBlock(state, start, jumpTarget(branch), scan_ahead_depth, instrs_left);
+    if (branch.instruction.mnemonic != ZYDIS_MNEMONIC_JMP && next == compile_state.scan_end) {
+        // For the flags to not be calculated they need to be overwritten in both paths
+        changed &= scanLandingBlock(state, start, next, scan_ahead_depth, instrs_left);
+    }
+    state->scan_ahead_address = 0;
+    state->in_scan_ahead = false;
+    return ALL_CPUFLAGS & ~changed;
+}
+
+void Recompiler::analyzeFlags(bool scan_branches) {
+    auto& instructions = compile_state.instructions;
+    if (scan_branches && !isSingleStepping()) {
+        int instrs_left = scan_ahead_budget;
+        for (auto& current : instructions) {
+            if (current.reachable && isDirectJump(current) && instrs_left > 0) {
+                current.flags_needed_after = scanBranchFlags(current, instrs_left);
+            }
+        }
     }
 
     ZydisAccessedFlagsMask live = ALL_CPUFLAGS;
-    size_t remaining = scan_entries.size();
-    for (size_t i = compile_state.instructions.size(); i-- > 0;) {
-        BlockInstruction& block_instruction = compile_state.instructions[i];
-        block_instruction.flags_needed = live;
-        block_instruction.flags_needed_after = ALL_CPUFLAGS;
-        while (remaining > 0 && scan_entries[remaining - 1].index == i) {
-            const ScanAccess& access = scan_entries[--remaining];
-            const ZydisAccessedFlagsMask after = live | access.flags_live_out;
-            live = (after & ~access.flags_changed) | access.flags_used;
-            block_instruction.flags_needed_after = after;
+    for (size_t i = instructions.size(); i-- > 0;) {
+        auto& current = instructions[i];
+        if (!current.reachable) {
+            continue;
+        }
+        const auto& instruction = current.instruction;
+        if (!current.falls_through || i + 1 == instructions.size()) {
+            live = current.flags_needed_after;
+        } else if (isDirectJump(current)) {
+            live |= current.flags_needed_after;
+        }
+        current.flags_needed = live;
+        current.flags_needed_after = live;
+        // Pretend that the call/ret changes the flags so that we don't calculate the flags
+        // This is most often the case so it's a good optimization.
+        const bool call_or_ret = instruction.mnemonic == ZYDIS_MNEMONIC_CALL || instruction.mnemonic == ZYDIS_MNEMONIC_RET;
+        if (!g_config.paranoid && ((g_config.unsafe_flags && call_or_ret) || instruction.mnemonic == ZYDIS_MNEMONIC_INVLPG)) {
+            // Don't calculate any flags
+            live = 0;
+        } else if (instruction.attributes & ZYDIS_ATTRIB_CPUFLAG_ACCESS) {
+            const auto& flags = *instruction.cpu_flags;
+            if (!flag_passthrough(instruction)) {
+                live &= ~(flags.modified | flags.set_0 | flags.set_1 | flags.undefined);
+            }
+            live |= flags.tested & ALL_CPUFLAGS;
         }
     }
-
-    ASSERT(remaining == 0);
-
-    if (!compile_state.block_self_validating) {
-        const bool can_join_interior = g_config.superblocks && !compile_state.superblocks_disabled && !g_config.paranoid && !saw_x87_or_mmx;
-        for (u64 target : join_targets) {
-            if (!can_join_interior && target != initial_rip) {
-                continue;
-            }
-            BlockInstruction* instr = compile_state.findInstruction(target);
-            if (instr) {
-                instr->is_join = true;
-                compile_state.has_loop_heads = true;
-            }
-        }
-    }
-
-    return !decode_failed;
 }
 
 bool Recompiler::shouldEmitFlag(u64 rip, x86_ref_e ref) {
@@ -3316,9 +3365,9 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
     emitBranch(as, cond, lhs, rhs, &side_exit.label);
 }
 
-void Recompiler::bindSideExits(u64 rip) {
+void Recompiler::bindSideExits(u64 rip, bool fallthrough) {
     BlockState& state = compile_state.block_state;
-    if (state.pushpop_offset != 0 || state.dirty_upper_gprs != 0 || !isX87Reset()) {
+    if (fallthrough && (state.pushpop_offset != 0 || state.dirty_upper_gprs != 0 || !isX87Reset())) {
         return;
     }
 
@@ -3326,10 +3375,18 @@ void Recompiler::bindSideExits(u64 rip) {
     const ptrdiff_t offset = as.GetCodeBuffer().GetCursorOffset();
     for (SideExit& side_exit : compile_state.side_exits) {
         const BlockState& other = side_exit.block_state;
-        const bool compatible = !side_exit.label.IsBound() && side_exit.target == rip && side_exit.x87_reset && other.pushpop_offset == 0 &&
-                                other.ripreg_value == state.ripreg_value && other.x87_state == state.x87_state && other.fsrm_sse == state.fsrm_sse &&
-                                IsValidBTypeImm(offset - side_exit.branch_offset);
-        if (!compatible) {
+        if (side_exit.label.IsBound() || side_exit.target != rip) {
+            continue;
+        }
+        if (!side_exit.x87_reset || other.pushpop_offset != 0 || !IsValidBTypeImm(offset - side_exit.branch_offset)) {
+            continue;
+        }
+        if (!fallthrough && !bound) {
+            if (other.dirty_upper_gprs != 0) {
+                continue;
+            }
+            state = other;
+        } else if (other.ripreg_value != state.ripreg_value || other.x87_state != state.x87_state || other.fsrm_sse != state.fsrm_sse) {
             continue;
         }
 
@@ -3344,6 +3401,8 @@ void Recompiler::bindSideExits(u64 rip) {
 
     if (bound) {
         compile_state.zydis_bookkeeping.reset();
+    } else if (!fallthrough) {
+        resetEntryState(compile_state.block_start_rip);
     }
 }
 
