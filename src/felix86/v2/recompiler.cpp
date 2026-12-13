@@ -31,6 +31,10 @@
 #include "felix86/v2/recompiler.hpp"
 #include "fmt/format.h"
 
+static bool fitsInScanPage(u64 rip, u64 start_page) {
+    return (rip & ~0xFFFull) == start_page && rip + ZYDIS_MAX_INSTRUCTION_LENGTH <= start_page + 0x1000;
+}
+
 // Some instructions modify the flags conditionally or sometimes they don't modify them at all.
 // This needs to be marked as a usage of the flag as it can be passed through if they don't modify,
 // and previous instructions need to know that.
@@ -151,6 +155,28 @@ static BlockEnd get_block_end(const ZydisDecodedInstruction& instruction, bool m
     return end;
 }
 
+static u64 getForwardRipRelativeWrite(const BlockInstruction& current) {
+    const u64 next = current.rip + current.instruction.length;
+    u64 first = UINT64_MAX;
+    for (int i = 0; i < std::min<int>(current.instruction.operand_count, 2); i++) {
+        const auto& operand = current.operands[i];
+        if (operand.type != ZYDIS_OPERAND_TYPE_MEMORY || !(operand.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE)) {
+            continue;
+        }
+        if (operand.mem.base != ZYDIS_REGISTER_RIP && operand.mem.base != ZYDIS_REGISTER_EIP) {
+            continue;
+        }
+        u64 target = next + operand.mem.disp.value;
+        if (operand.mem.base == ZYDIS_REGISTER_EIP) {
+            target = (u32)target;
+        }
+        if (target >= next) {
+            first = std::min(first, target);
+        }
+    }
+    return first;
+}
+
 static u64 invlpg_data_size(const ZydisDecodedInstruction& instruction, const ZydisDecodedOperand* operands, u64 rip) {
     if (instruction.mnemonic != ZYDIS_MNEMONIC_INVLPG) {
         return 0;
@@ -247,6 +273,70 @@ static bool readsOnlyLowHalfOf32BitOperands(const ZydisDecodedInstruction& instr
     }
 
     return true;
+}
+
+static int segmentBaseOffset(ZydisRegister segment) {
+    switch (segment) {
+    case ZYDIS_REGISTER_FS: {
+        return offsetof(ThreadState, ctx.fsbase);
+    }
+    case ZYDIS_REGISTER_GS: {
+        return offsetof(ThreadState, ctx.gsbase);
+    }
+    case ZYDIS_REGISTER_SS: {
+        return offsetof(ThreadState, ctx.ssbase);
+    }
+    case ZYDIS_REGISTER_ES: {
+        return offsetof(ThreadState, ctx.esbase);
+    }
+    case ZYDIS_REGISTER_DS: {
+        return offsetof(ThreadState, ctx.dsbase);
+    }
+    case ZYDIS_REGISTER_CS: {
+        return offsetof(ThreadState, ctx.csbase);
+    }
+    default: {
+        UNREACHABLE();
+        return 0;
+    }
+    }
+}
+
+template <typename Target>
+static void emitBranch(Assembler& as, BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, Target target) {
+    switch (cond) {
+    case BranchCond::EQ: {
+        as.BEQ(lhs, rhs, target);
+        break;
+    }
+    case BranchCond::NE: {
+        as.BNE(lhs, rhs, target);
+        break;
+    }
+    case BranchCond::LTU: {
+        as.BLTU(lhs, rhs, target);
+        break;
+    }
+    case BranchCond::GEU: {
+        as.BGEU(lhs, rhs, target);
+        break;
+    }
+    case BranchCond::LT: {
+        as.BLT(lhs, rhs, target);
+        break;
+    }
+    case BranchCond::GE: {
+        as.BGE(lhs, rhs, target);
+        break;
+    }
+    }
+}
+
+static int liCost(u64 imm) {
+    u32 buffer[16];
+    biscuit::Assembler counter((u8*)buffer, sizeof(buffer));
+    counter.LI(biscuit::t0, imm);
+    return counter.GetCodeBuffer().GetSizeInBytes() / 4;
 }
 
 Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
@@ -715,9 +805,16 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         emitSelfValidation(&expected_bytes);
     }
 
-    while (compile_state.instruction_index < compile_state.instructions.size()) {
-        BlockInstruction& block_instruction = compile_state.instructions[compile_state.instruction_index];
+    for (auto& index = compile_state.instruction_index; index < compile_state.instructions.size(); index++) {
+        BlockInstruction& block_instruction = compile_state.instructions[index];
         ZydisDecodedInstruction& instruction = block_instruction.instruction;
+        ASSERT(instruction.length <= 15);
+        compile_state.translation_sizes[index].x86_instruction_size = instruction.length;
+        if (compile_state.skip_next) {
+            compile_state.skip_next = false;
+            continue;
+        }
+        rip = block_instruction.rip;
         OperandArray& operands = block_instruction.operands;
 
         const bool implemented = Handlers::isImplemented(instruction.mnemonic);
@@ -735,12 +832,11 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         }
 
         // Make sure we factor in the safepoint for the first instruction
-        u64 start_pc = compile_state.instruction_index == 0 ? getBlockStart() : (u64)as.GetCursorPointer();
+        u64 start_pc = index == 0 ? getBlockStart() : (u64)as.GetCursorPointer();
 
         if (checkIfBreakpoint(rip)) {
             emitBreakpoint(rip, start_pc, instruction.length);
-            ASSERT_MSG(compile_state.instruction_index + 1 == compile_state.instructions.size(),
-                       "Block at %lx stopped before the end of its scanned instructions", start_rip);
+            ASSERT_MSG(index + 1 == compile_state.instructions.size(), "Block at %lx stopped before the end of its scanned instructions", start_rip);
             break;
         }
 
@@ -748,12 +844,12 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
         bindSideExits(rip);
 
-        if (block_instruction.is_join && compile_state.instruction_index != 0) {
+        if (block_instruction.is_join && index != 0) {
             emitJoin(block_instruction);
             // Move any C.NOP/ADDI or other instructions that came from emitJoin before the safepoint to the instruction size of the previous
             // instruction. This way the loop head instruction starts with a safepoint which can be easily found in patchLoopHeads
             const u64 join_pc = getBlockStart() + *block_instruction.join_offset;
-            TranslationSize& previous = compile_state.translation_sizes[compile_state.instruction_index - 1];
+            TranslationSize& previous = compile_state.translation_sizes[index - 1];
             const u64 previous_size = previous.riscv_instructions_size + (join_pc - start_pc);
             ASSERT(previous_size < 1 << 12);
             previous.riscv_instructions_size = previous_size;
@@ -818,15 +914,15 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         }
 
         // Last instruction before block ends with a jumping instruction, flush x87
-        if (!compile_state.block_big && !is_single_step && compile_state.instruction_index == compile_state.instructions.size() - 1) {
+        if (!compile_state.block_big && !is_single_step && index == compile_state.instructions.size() - 1) {
             ASSERT(!is_mmx && !is_x87);
             resetScratch();
             flushX87();
         }
 
         if (compile_state.block_state.dirty_upper_gprs) {
-            compile_state.dirty_upper_gprs.resize(compile_state.instructions.size());
-            compile_state.dirty_upper_gprs[compile_state.instruction_index] = compile_state.block_state.dirty_upper_gprs;
+            compile_state.dirty_upper_gprs.resize(compile_state.translation_sizes.size());
+            compile_state.dirty_upper_gprs[index] = compile_state.block_state.dirty_upper_gprs;
         }
 
         // Clean any 32-bit or 64-bit GPRs this instruction writes to
@@ -837,28 +933,12 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         compile_state.block_state.dirty_upper_gprs &= ~block_instruction.full_gpr_writes;
         compileInstruction(instruction, operands, rip);
 
-        rip += instruction.length + invlpg_data_size(instruction, operands, rip);
-
-        u64 end_pc = (u64)as.GetCursorPointer();
-        u64 size = end_pc - start_pc;
-        ASSERT(instruction.length <= 15);
-        compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction.length;
+        const u64 size = (u64)as.GetCursorPointer() - start_pc;
         ASSERT(size < 1 << 12);
-        compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
-
-        compile_state.instruction_index += 1;
-
-        if (compile_state.skip_next) {
-            u8 skipped_length = compile_state.instructions[compile_state.instruction_index].instruction.length;
-            ASSERT(skipped_length <= 15);
-            compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = skipped_length;
-            compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = 0;
-            rip += skipped_length;
-            compile_state.instruction_index += 1;
-            compile_state.skip_next = false;
-        }
+        compile_state.translation_sizes[index].riscv_instructions_size = size;
     }
 
+    rip = compile_state.scan_end;
     if (compile_state.block_big) {
         if (!is_single_step) {
             VERBOSE("Block at %lx exceeded max instruction count", start_rip);
@@ -1109,16 +1189,20 @@ void Recompiler::resetTrackedState() {
     compile_state.zydis_bookkeeping.reset();
 }
 
-void Recompiler::resetBlockState(u64 rip) {
+void Recompiler::resetEntryState(u64 rip) {
     resetTrackedState();
     resetX87();
     compile_state.block_state.fsrm_sse = true; // dispatcher loads SSE rounding mode as a default
     compile_state.block_state.dirty_upper_gprs = 0;
 
     // may change in a syscall to check for safepoints, or after a set amount of instructions in the future
-    compile_state.block_state.ripreg_value = rip;
-    compile_state.instruction_index = 0;
+    setCurrentRipregValue(rip);
     compile_state.block_state.pushpop_offset = 0;
+}
+
+void Recompiler::resetBlockState(u64 rip) {
+    resetEntryState(rip);
+    compile_state.instruction_index = 0;
     compile_state.side_exits.clear();
 }
 
@@ -2192,33 +2276,6 @@ void Recompiler::shadd(biscuit::GPR dst, biscuit::GPR base, biscuit::GPR index, 
     }
 }
 
-static int segmentBaseOffset(ZydisRegister segment) {
-    switch (segment) {
-    case ZYDIS_REGISTER_FS: {
-        return offsetof(ThreadState, ctx.fsbase);
-    }
-    case ZYDIS_REGISTER_GS: {
-        return offsetof(ThreadState, ctx.gsbase);
-    }
-    case ZYDIS_REGISTER_SS: {
-        return offsetof(ThreadState, ctx.ssbase);
-    }
-    case ZYDIS_REGISTER_ES: {
-        return offsetof(ThreadState, ctx.esbase);
-    }
-    case ZYDIS_REGISTER_DS: {
-        return offsetof(ThreadState, ctx.dsbase);
-    }
-    case ZYDIS_REGISTER_CS: {
-        return offsetof(ThreadState, ctx.csbase);
-    }
-    default: {
-        UNREACHABLE();
-        return 0;
-    }
-    }
-}
-
 biscuit::GPR Recompiler::leaOffset(const ZydisDecodedOperand* operand, i64& offset) {
     return lea(operand, false, x0, &offset);
 }
@@ -2588,7 +2645,7 @@ bool Recompiler::scanAhead(u64 rip) {
             break;
         }
 
-        if (side_exit_count > 0 && ((rip & ~0xFFFull) != start_page || rip + ZYDIS_MAX_INSTRUCTION_LENGTH > start_page + 0x1000)) {
+        if (side_exit_count > 0 && !fitsInScanPage(rip, start_page)) {
             // We don't want to speculatively compile into the next page, that gets into headaches because the protections
             // may be different and we don't really wanna have to worry about that or have to check
             compile_state.block_big = true;
@@ -2653,18 +2710,7 @@ bool Recompiler::scanAhead(u64 rip) {
             break;
         }
 
-        for (int i = 0; i < std::min((int)instruction.operand_count, 2); i++) {
-            if (operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY && (operands[i].actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) &&
-                (operands[i].mem.base == ZYDIS_REGISTER_RIP || operands[i].mem.base == ZYDIS_REGISTER_EIP)) {
-                u64 target = rip + instruction.length + operands[i].mem.disp.value;
-                if (operands[i].mem.base == ZYDIS_REGISTER_EIP) {
-                    target = (u32)target;
-                }
-                if (target >= rip + instruction.length) {
-                    lowest_rip_write = std::min(lowest_rip_write, target);
-                }
-            }
-        }
+        lowest_rip_write = std::min(lowest_rip_write, getForwardRipRelativeWrite(block_instruction));
 
         if (g_config.unsafe_flags && !g_config.paranoid) {
             if (is_call || is_ret) {
@@ -3220,36 +3266,6 @@ void Recompiler::writeDirectLink(u8* location, u64 target, bool return_link) {
     ASSERT(as.GetCodeBuffer().GetCursorOffset() - start_offset == 2 * 4);
 }
 
-template <typename Target>
-static void emitBranch(Assembler& as, BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, Target target) {
-    switch (cond) {
-    case BranchCond::EQ: {
-        as.BEQ(lhs, rhs, target);
-        break;
-    }
-    case BranchCond::NE: {
-        as.BNE(lhs, rhs, target);
-        break;
-    }
-    case BranchCond::LTU: {
-        as.BLTU(lhs, rhs, target);
-        break;
-    }
-    case BranchCond::GEU: {
-        as.BGEU(lhs, rhs, target);
-        break;
-    }
-    case BranchCond::LT: {
-        as.BLT(lhs, rhs, target);
-        break;
-    }
-    case BranchCond::GE: {
-        as.BGE(lhs, rhs, target);
-        break;
-    }
-    }
-}
-
 void Recompiler::jumpAndLinkConditional(biscuit::GPR condition, u64 rip_true, u64 rip_false) {
     jumpAndLinkConditional(BranchCond::NE, condition, x0, rip_true, rip_false);
 }
@@ -3402,13 +3418,13 @@ void Recompiler::emitJoin(BlockInstruction& block_instruction) {
     ASSERT(isX87Reset() && compile_state.block_state.fsrm_sse && compile_state.block_state.pushpop_offset == 0);
     flushDirtyUpperGprs();
     setRipreg(compile_state.block_start_rip);
+    resetTrackedState();
     if ((u64)as.GetCursorPointer() & 0x2) {
         as.C_NOP();
     }
 
     block_instruction.join_offset = (u64)as.GetCursorPointer() - getBlockStart();
     insertSafepoint(Safepoint::LoopHead);
-    resetTrackedState();
 }
 
 bool Recompiler::jumpToJoin(u64 rip) {
@@ -3633,13 +3649,6 @@ u64 Recompiler::sextImmediate(u64 imm, ZyanU8 size) {
         return 0;
     }
     }
-}
-
-static int liCost(u64 imm) {
-    u32 buffer[16];
-    biscuit::Assembler counter((u8*)buffer, sizeof(buffer));
-    counter.LI(biscuit::t0, imm);
-    return counter.GetCodeBuffer().GetSizeInBytes() / 4;
 }
 
 void Recompiler::addi(biscuit::GPR dst, biscuit::GPR src, u64 imm) {

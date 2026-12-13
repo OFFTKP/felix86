@@ -266,6 +266,8 @@ struct Recompiler {
 
     void resetBlockState(u64 rip);
 
+    void resetEntryState(u64 rip);
+
     void resetTrackedState();
 
     void flushBlockState(u64 rip);
