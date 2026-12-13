@@ -83,6 +83,22 @@ static bool is_sse_or_avx_operand(const ZydisDecodedOperand& operand) {
     return is_register(operand, ZYDIS_REGISTER_XMM0, ZYDIS_REGISTER_XMM15) || is_register(operand, ZYDIS_REGISTER_YMM0, ZYDIS_REGISTER_YMM15);
 }
 
+static bool is_sse_convert_to_integer(ZydisMnemonic mnemonic) {
+    switch (mnemonic) {
+    case ZYDIS_MNEMONIC_CVTSS2SI:
+    case ZYDIS_MNEMONIC_CVTSD2SI:
+    case ZYDIS_MNEMONIC_VCVTSS2SI:
+    case ZYDIS_MNEMONIC_VCVTSD2SI:
+    case ZYDIS_MNEMONIC_CVTPS2PI:
+    case ZYDIS_MNEMONIC_CVTPD2PI: {
+        return true;
+    }
+    default: {
+        return false;
+    }
+    }
+}
+
 static bool is_mov_control_or_debug(const ZydisDecodedInstruction& instruction) {
     return instruction.mnemonic == ZYDIS_MNEMONIC_MOV && instruction.opcode_map == ZYDIS_OPCODE_MAP_0F && instruction.opcode >= 0x20 &&
            instruction.opcode <= 0x23;
@@ -628,6 +644,13 @@ void Recompiler::loadRoundingMode(bool sse) {
     CommonEmit::loadRoundingMode(as, compile_state.scratches, sse);
 }
 
+void Recompiler::loadSSERoundingMode() {
+    if (!isFsrmSSE()) {
+        loadRoundingMode(true);
+        setFsrmSSE(true);
+    }
+}
+
 SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_end) {
     const u64 start_rip = rip;
     const bool is_single_step = isSingleStepping();
@@ -723,7 +746,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         const bool implemented = Handlers::isImplemented(instruction.mnemonic);
         bool is_mmx = implemented && (is_mmx_operand(operands[0]) || is_mmx_operand(operands[1]));
         bool is_x87 = implemented && (instruction.meta.isa_ext == ZYDIS_ISA_EXT_X87 || instruction.mnemonic == ZYDIS_MNEMONIC_FISTTP);
-        bool is_sse = is_sse_or_avx_operand(operands[0]) || is_sse_or_avx_operand(operands[1]);
+        bool is_sse = is_sse_or_avx_operand(operands[0]) || is_sse_or_avx_operand(operands[1]) || is_sse_convert_to_integer(instruction.mnemonic);
 
         bool push_pop_reg = (instruction.mnemonic == ZYDIS_MNEMONIC_PUSH || instruction.mnemonic == ZYDIS_MNEMONIC_POP) &&
                             operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER;
@@ -812,9 +835,8 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             // An x87 instruction, load the x87 rounding mode
             loadRoundingMode(false);
             setFsrmSSE(false);
-        } else if (is_sse && !isFsrmSSE()) {
-            loadRoundingMode(true);
-            setFsrmSSE(true);
+        } else if (is_sse) {
+            loadSSERoundingMode();
         }
 
         // Last instruction before block ends with a jumping instruction, flush x87
@@ -822,6 +844,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             ASSERT(!is_mmx && !is_x87);
             resetScratch();
             flushX87();
+            loadSSERoundingMode();
         }
 
         if (compile_state.block_state.dirty_upper_gprs) {
@@ -1126,6 +1149,7 @@ void Recompiler::flushBlockState(u64 rip) {
     resetScratch();
     flushPushpop();
     flushX87();
+    loadSSERoundingMode();
     biscuit::GPR ripreg = Allocations::RIP();
     u64 offset = rip - getCurrentRipregValue();
     setCurrentRipregValue(rip);
