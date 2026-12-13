@@ -272,6 +272,8 @@ struct Recompiler {
 
     void loadRoundingMode(bool sse);
 
+    void loadSSERoundingMode();
+
     biscuit::GPR getTOP();
 
     void setTOP(biscuit::GPR top);

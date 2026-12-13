@@ -1229,7 +1229,7 @@
         ]
     },
     "tombraider1": {
-        "instruction_count": 158,
+        "instruction_count": 160,
         "expected_asm": [
             "LD              zero, state, 0xfffffff8(-8)",
             "ADDIW           ra, zero, 0x1(1)",
@@ -1378,6 +1378,8 @@
             "BEXTI           of, of, 0x1f(31)",
             "ADDI            ra, rip, 0xe8(232)",
             "SD              ra, state, 0x358(856)",
+            "LBU             ra, state, 0x39c(924)",
+            "CSRRW           zero, ra, 0x2(2)",
             "XOR             ra, sf, of",
             "OR              ra, ra, zf",
             "BNE             ra, zero, 0x10(16)",

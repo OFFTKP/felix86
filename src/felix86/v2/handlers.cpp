@@ -555,6 +555,7 @@ static bool AttemptJccFusing(Recompiler& rec, u64 rip, Assembler& as, ZydisDecod
     }
 
     rec.flushX87();
+    rec.loadSSERoundingMode();
     rec.resetScratch();
 
     // A branch like cmp reg, 0xfffff with jbe/ja, or a cmp reg, 0x100000 with jb/jae can be fused into shift with beqz/bnez
@@ -14839,11 +14840,12 @@ FAST_HANDLE(FLDCW) {
     as.LI(temp, 0b01111000);
     as.SRL(temp, temp, rc);
     as.ANDI(temp, temp, 0b11);
-    as.FSRM(x0, temp);
-
     as.SB(temp, offsetof(ThreadState, ctx.rmode_x87), Allocations::threadStatePointer());
 
-    rec.setFsrmSSE(false);
+    if (g_config.reduced_precision) {
+        as.FSRM(x0, temp);
+        rec.setFsrmSSE(false);
+    }
 }
 
 FAST_HANDLE(FNINIT) {
@@ -14859,8 +14861,11 @@ FAST_HANDLE(FNINIT) {
     as.SD(x0, offsetof(ThreadState, ctx.fpu_ip), Allocations::threadStatePointer());
 
     // FINIT sets it to nearest neighbor which happens to be 0 in both x86 and RISC-V
-    as.FSRM(x0);
-    rec.setFsrmSSE(false);
+    as.SB(x0, offsetof(ThreadState, ctx.rmode_x87), Allocations::threadStatePointer());
+    if (g_config.reduced_precision) {
+        as.FSRM(x0);
+        rec.setFsrmSSE(false);
+    }
     rec.resetX87();
 }
 
