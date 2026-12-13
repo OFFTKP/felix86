@@ -75,7 +75,7 @@ void felix86_fsave_16(const UserContext& ctx, void* address) {
 
     data->cw = ctx.fpu_cw;
     data->tw = tw_8_to_16(ctx.st, ctx.fpu_tw);
-    data->sw = (ctx.fpu_top << 11) | (ctx.fpu_sw & ~(0b111 << 11));
+    data->sw = (ctx.fpu_top << 11) | (ctx.fpu_sw.full & ~(0b111 << 11));
     data->fip = ctx.fpu_ip;
     data->fcs = 0;
     data->fdp = 0;
@@ -112,7 +112,7 @@ void felix86_fsave_32(const UserContext& ctx, void* address) {
 
     data->cw = ctx.fpu_cw;
     data->tw = tw_8_to_16(ctx.st, ctx.fpu_tw);
-    data->sw = (ctx.fpu_top << 11) | (ctx.fpu_sw & ~(0b111 << 11));
+    data->sw = (ctx.fpu_top << 11) | (ctx.fpu_sw.full & ~(0b111 << 11));
     data->fip = ctx.fpu_ip;
     data->unused = 0;
     data->fdp = 0;
@@ -134,7 +134,7 @@ void felix86_frstor_16(UserContext& ctx, void* address) {
     ctx.fpu_top = (data->sw >> 11) & 0b111;
     ctx.fpu_cw = data->cw;
     ctx.fpu_tw = tw_16_to_8(data->tw);
-    ctx.fpu_sw = data->sw;
+    ctx.fpu_sw.full = data->sw;
     ctx.fpu_ip = data->fip;
     ctx.rmode_x87 = rounding_mode(x86RoundingMode((ctx.fpu_cw >> 10) & 0b11));
 
@@ -159,7 +159,7 @@ void felix86_frstor_32(UserContext& ctx, void* address) {
     ctx.fpu_top = (data->sw >> 11) & 0b111;
     ctx.fpu_cw = data->cw;
     ctx.fpu_tw = tw_16_to_8(data->tw);
-    ctx.fpu_sw = data->sw;
+    ctx.fpu_sw.full = data->sw;
     ctx.fpu_ip = data->fip;
     ctx.rmode_x87 = rounding_mode(x86RoundingMode((ctx.fpu_cw >> 10) & 0b11));
 
@@ -211,7 +211,7 @@ void felix86_fxsave(const UserContext& ctx, void* address, bool save_x87, bool s
 
         data->ftw = ctx.fpu_tw;
         data->fcw = ctx.fpu_cw;
-        data->fsw = (ctx.fpu_top << 11) | (ctx.fpu_sw & ~(0b111 << 11));
+        data->fsw = (ctx.fpu_top << 11) | (ctx.fpu_sw.full & ~(0b111 << 11));
         data->fop = 0;
         data->fip = (mode32 || !rex_w) ? (u32)ctx.fpu_ip : ctx.fpu_ip;
         data->fdp = 0;
@@ -245,7 +245,7 @@ void felix86_fxrstor(UserContext& ctx, void* address, bool restore_x87, bool res
     if (restore_x87) {
         ctx.fpu_tw = data->ftw;
         ctx.fpu_cw = data->fcw;
-        ctx.fpu_sw = data->fsw;
+        ctx.fpu_sw.full = data->fsw;
         ctx.fpu_top = (data->fsw >> 11) & 7;
         ctx.fpu_ip = (mode32 || !rex_w) ? (u32)data->fip : data->fip;
 
@@ -301,7 +301,7 @@ void felix86_xsave(const UserContext& ctx, void* address, bool save_all, bool re
 
 void felix86_x87_init(UserContext& ctx) {
     ctx.fpu_cw = 0x37F;
-    ctx.fpu_sw = 0;
+    ctx.fpu_sw.full = 0;
     ctx.fpu_tw = 0;
     ctx.fpu_top = 0;
     ctx.fpu_ip = 0;
@@ -356,7 +356,7 @@ void felix86_fstenv_16(ThreadState* state, u64 address) {
     fenv_data_16* env = (fenv_data_16*)address;
     env->cw = state->ctx.fpu_cw;
     env->tw = tw_8_to_16(state->ctx.st, state->ctx.fpu_tw);
-    env->sw = (state->ctx.fpu_top << 11) | (state->ctx.fpu_sw & ~(0b111 << 11));
+    env->sw = (state->ctx.fpu_top << 11) | (state->ctx.fpu_sw.full & ~(0b111 << 11));
     env->fip = state->ctx.fpu_ip;
     env->fcs = 0;
     env->fdp = 0;
@@ -367,7 +367,7 @@ void felix86_fstenv_32(ThreadState* state, u64 address) {
     fenv_data_32* env = (fenv_data_32*)address;
     env->cw = state->ctx.fpu_cw;
     env->tw = tw_8_to_16(state->ctx.st, state->ctx.fpu_tw);
-    env->sw = (state->ctx.fpu_top << 11) | (state->ctx.fpu_sw & ~(0b111 << 11));
+    env->sw = (state->ctx.fpu_top << 11) | (state->ctx.fpu_sw.full & ~(0b111 << 11));
     env->fip = state->ctx.fpu_ip;
     env->unused = 0;
     env->fdp = 0;
@@ -378,7 +378,7 @@ void felix86_fldenv_16(struct ThreadState* state, u64 address) {
     fenv_data_16* env = (fenv_data_16*)address;
     state->ctx.fpu_cw = env->cw;
     state->ctx.fpu_tw = tw_16_to_8(env->tw);
-    state->ctx.fpu_sw = env->sw;
+    state->ctx.fpu_sw.full = env->sw;
     state->ctx.fpu_top = (env->sw >> 11) & 0b111;
     state->ctx.fpu_ip = env->fip;
     state->ctx.rmode_x87 = rounding_mode(x86RoundingMode((state->ctx.fpu_cw >> 10) & 0b11));
@@ -388,7 +388,7 @@ void felix86_fldenv_32(struct ThreadState* state, u64 address) {
     fenv_data_32* env = (fenv_data_32*)address;
     state->ctx.fpu_cw = env->cw;
     state->ctx.fpu_tw = tw_16_to_8(env->tw);
-    state->ctx.fpu_sw = env->sw;
+    state->ctx.fpu_sw.full = env->sw;
     state->ctx.fpu_top = (env->sw >> 11) & 0b111;
     state->ctx.fpu_ip = env->fip;
     state->ctx.rmode_x87 = rounding_mode(x86RoundingMode((state->ctx.fpu_cw >> 10) & 0b11));

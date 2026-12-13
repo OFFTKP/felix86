@@ -774,7 +774,7 @@ static void setupFrame_x86_rt(RegisteredSignal& signal, int sig, ThreadState* st
     fpstate->fsave.sw_hi = 0xFFFF;
     fpstate->fsave.tw_hi = 0xFFFF;
     fpstate->magic = 0; // extended state
-    fpstate->status = state->ctx.fpu_sw;
+    fpstate->status = state->ctx.fpu_sw.full;
     save_sigframe_xstate(state, &fpstate->fxsave, true);
 
     rsp -= sizeof(x86_rt_sigframe);
@@ -931,7 +931,7 @@ static void setupFrame_x86(RegisteredSignal& signal, int sig, ThreadState* state
     frame->extramask = old_mask.__val[0] >> 32;
     felix86_fsave_32(state->ctx, &fpstate->fsave);
     fpstate->magic = 0; // extended state
-    fpstate->status = state->ctx.fpu_sw;
+    fpstate->status = state->ctx.fpu_sw.full;
     // Doesn't happen on FSAVE, only on signal
     fpstate->fsave.cw_hi = 0xFFFF;
     fpstate->fsave.sw_hi = 0xFFFF;

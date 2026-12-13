@@ -11,7 +11,7 @@ static bool isNaN80(extFloat80_t* v) {
 }
 
 static void clearC2(ThreadState* state) {
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 using arithmetic_func_t = void (*)(const extFloat80_t*, const extFloat80_t*, extFloat80_t*);
@@ -65,8 +65,8 @@ static void push(ThreadState* state, const extFloat80_t* value) {
     bool empty = ((tw >> top) & 1) == 0;
     if (!empty) {
         WARN("x87 stack overflows during push at RIP=%lx", state->GetRip());
-        state->ctx.fpu_sw |= 0b1000001; // set SF and IE bits
-        state->ctx.fpu_sw |= C1_BIT;    // set C1 to 1 == overflow
+        state->ctx.fpu_sw.full |= 0b1000001; // set SF and IE bits
+        state->ctx.fpu_sw.full |= C1_BIT;    // set C1 to 1 == overflow
     }
 
     tw |= 1 << top;
@@ -81,8 +81,8 @@ static void pop(ThreadState* state) {
     bool empty = ((tw >> top) & 1) == 0;
     if (empty) {
         WARN("x87 stack underflows during pop at RIP=%lx", state->GetRip());
-        state->ctx.fpu_sw |= 0b1000001; // set SF and IE bits
-        state->ctx.fpu_sw &= ~C1_BIT;   // set C1 to 0 == underflow
+        state->ctx.fpu_sw.full |= 0b1000001; // set SF and IE bits
+        state->ctx.fpu_sw.full &= ~C1_BIT;   // set C1 to 0 == underflow
     }
     tw &= ~(1 << top);
     top += 1;
@@ -315,7 +315,7 @@ void felix86_x87_FST(ThreadState* state, extFloat80_t* mem, int size) {
         i32 num = extF80M_to_i32(src, rounding_mode, false);
         if (num > INT16_MAX || num < INT16_MIN) {
             num = INT16_MIN;
-            state->ctx.fpu_sw |= 1;
+            state->ctx.fpu_sw.full |= 1;
         }
         bool write = safe_memcpy(mem, &num, sizeof(u16));
         if (!write) {
@@ -440,7 +440,7 @@ void felix86_x87_FXCH(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs, 
     extFloat80_t temp = *lhs;
     *lhs = *rhs;
     *rhs = temp;
-    state->ctx.fpu_sw &= ~C1_BIT;
+    state->ctx.fpu_sw.full &= ~C1_BIT;
 }
 
 void felix86_x87_FTST(ThreadState* state) {
@@ -467,10 +467,10 @@ void felix86_x87_FTST(ThreadState* state) {
         c2 = 0;
         c0 = 0;
     }
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
 static bool handle_infinity(extFloat80_t* reg) {
@@ -657,10 +657,10 @@ void felix86_x87_FCOM(ThreadState* state, extFloat80_t* rhs /* flipped */, extFl
         c2 = 0;
         c0 = 0;
     }
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
 void felix86_x87_FCOMP(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs, int size) {
@@ -792,10 +792,10 @@ void felix86_x87_FCOMIP(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs
         c2 = 0;
         c0 = 0;
     }
-    state->ctx.fpu_sw &= ~(C0_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
     return true;
 }
 
@@ -845,10 +845,10 @@ void felix86_x87_FPREM(ThreadState* state) {
     extF80M_sub(st0, &product, st0);
 
     i64 Qi = extF80M_to_i64(&Q, softfloat_round_minMag, false);
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= (Qi & 1) ? C1_BIT : 0;
-    state->ctx.fpu_sw |= (Qi & 2) ? C3_BIT : 0;
-    state->ctx.fpu_sw |= (Qi & 4) ? C0_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= (Qi & 1) ? C1_BIT : 0;
+    state->ctx.fpu_sw.full |= (Qi & 2) ? C3_BIT : 0;
+    state->ctx.fpu_sw.full |= (Qi & 4) ? C0_BIT : 0;
 }
 
 void felix86_x87_FPREM1(ThreadState* state) {
@@ -1008,11 +1008,11 @@ void felix86_x87_FXAM(ThreadState* state) {
         }
     }
 
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= sign ? C1_BIT : 0;
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= sign ? C1_BIT : 0;
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
 void felix86_x87_FBLD(ThreadState* state, extFloat80_t* mem, int) {

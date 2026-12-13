@@ -727,7 +727,7 @@ void felix86_fsin(ThreadState* state) {
     memcpy(&boop, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::sin(boop);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fcos(ThreadState* state) {
@@ -735,7 +735,7 @@ void felix86_fcos(ThreadState* state) {
     memcpy(&boop, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::cos(boop);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fsincos(ThreadState* state) {
@@ -745,7 +745,7 @@ void felix86_fsincos(ThreadState* state) {
     state->ctx.fpu_top &= 0b111;
     state->ctx.fpu_tw |= 0b1 << state->ctx.fpu_top;
     sincos(boop, (double*)&state->ctx.st[TOP(1)], (double*)&state->ctx.st[TOP(0)]);
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fptan(ThreadState* state) {
@@ -753,7 +753,7 @@ void felix86_fptan(ThreadState* state) {
     memcpy(&st0, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::tan(st0);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fpatan(ThreadState* state) {
@@ -1267,15 +1267,15 @@ void felix86_fprem(ThreadState* state) {
     if (D < 64) {
         const i64 Q = (i64)(trunc(st0d / st1d));
         st0d -= st1d * Q;
-        state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-        state->ctx.fpu_sw |= (Q & 1) ? C1_BIT : 0;
-        state->ctx.fpu_sw |= (Q & 2) ? C3_BIT : 0;
-        state->ctx.fpu_sw |= (Q & 4) ? C0_BIT : 0;
+        state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+        state->ctx.fpu_sw.full |= (Q & 1) ? C1_BIT : 0;
+        state->ctx.fpu_sw.full |= (Q & 2) ? C3_BIT : 0;
+        state->ctx.fpu_sw.full |= (Q & 4) ? C0_BIT : 0;
     } else {
         const double p2 = exp2(D - 32);
         const i64 Q = trunc((st0d / st1d) / p2);
         st0d -= st1d * Q * p2;
-        state->ctx.fpu_sw |= C2_BIT;
+        state->ctx.fpu_sw.full |= C2_BIT;
     }
 
     // Writeback the new ST(0) value
@@ -1305,11 +1305,11 @@ void felix86_fxam(ThreadState* state) {
     bool c2 = (c3c2c0 >> 1) & 1;
     bool c3 = (c3c2c0 >> 2) & 1;
 
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c1 ? C1_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c1 ? C1_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
 // TODO: One day we need to make this better. It serves to hide some felix86 related files from /proc/self/maps
@@ -1788,7 +1788,7 @@ extern "C" void softfloat_raiseFlags(u8 flags) {
     }
     switch (flags) {
     case softfloat_flag_invalid: {
-        state->ctx.fpu_sw |= 1 << 0;
+        state->ctx.fpu_sw.full |= 1 << 0;
         break;
     }
     }
