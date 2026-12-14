@@ -723,6 +723,10 @@ static bool AttemptSetccCmovFusing(Recompiler& rec, u64 rip, Assembler& as, Zydi
     bool inverted = false;
     bool is_equality = fused->cond == BranchCond::EQ || fused->cond == BranchCond::NE;
     switch (fused->cond) {
+    case BranchCond::Always: {
+        UNREACHABLE();
+        break;
+    }
     case BranchCond::EQ:
     case BranchCond::NE: {
         inverted = fused->cond == BranchCond::EQ;
@@ -4305,7 +4309,7 @@ FAST_HANDLE(JMP) {
             break;
         }
         if (rec.isLaterInstruction(address)) {
-            rec.emitSideExit(BranchCond::EQ, x0, x0, address);
+            rec.emitSideExit(BranchCond::Always, x0, x0, address);
             break;
         }
 

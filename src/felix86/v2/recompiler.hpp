@@ -109,6 +109,7 @@ enum class BranchCond {
     GEU,
     LT,
     GE,
+    Always,
 };
 
 // This struct is for indicating within a block at which points a register contains a value of a guest register,
@@ -173,6 +174,12 @@ struct SideExit {
     const BlockInstruction* join;
     BlockState block_state;
     bool x87_reset;
+    bool unconditional;
+
+    bool canReach(ptrdiff_t target_offset) const {
+        const ptrdiff_t distance = target_offset - branch_offset;
+        return unconditional ? IsValidJTypeImm(distance) : IsValidBTypeImm(distance);
+    }
 };
 
 struct CompileState {
