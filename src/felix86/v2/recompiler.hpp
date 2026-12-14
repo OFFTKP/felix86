@@ -191,6 +191,7 @@ struct CompileState {
     u64 block_start = 0;
     bool block_self_validating = false;
     u64 scan_end = 0;
+    u64 lowest_rip_write = UINT64_MAX;
     bool mode32 = false;
     bool decoder_initialized = false;
 
@@ -265,6 +266,8 @@ struct Recompiler {
     void resetScratch();
 
     void resetBlockState(u64 rip);
+
+    void resetEntryState(u64 rip);
 
     void resetTrackedState();
 
@@ -362,6 +365,14 @@ struct Recompiler {
     void emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, u64 rip_true);
 
     bool jumpToJoin(u64 rip);
+
+    bool isLaterInstruction(u64 target) {
+        if (target <= compile_state.rip || target >= compile_state.scan_end) {
+            return false;
+        }
+        const auto* entry = compile_state.findInstruction(target); // target could be in the middle of an instruction, so ensure its an actual instruction too
+        return entry && entry->reachable;
+    }
 
     void zext(biscuit::GPR dest, biscuit::GPR src, x86_size_e size);
 
@@ -720,6 +731,10 @@ struct Recompiler {
         as.RewindBuffer();
     }
 
+    void disableSuperblocks() {
+        compile_state.superblocks_disabled = true;
+    }
+
     bool isInJitCode(u64 pc) const {
         return code_cache->isInUsedArea(pc);
     }
@@ -938,6 +953,14 @@ struct Recompiler {
 private:
     bool scanAhead(u64 rip);
 
+    bool discoverInstructions(u64 rip, bool& superblocks);
+
+    void analyzeFlags(bool scan_branches);
+
+    void markLoopHeads(bool superblocks);
+
+    u32 scanBranchFlags(const BlockInstruction& branch, int& instrs_left);
+
     BlockMetadata* publishBlock(PublishInfo& info, u64 protect_end);
 
     static void writeDirectLink(u8* location, u64 target, bool return_link);
@@ -962,7 +985,7 @@ private:
 
     void emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length);
 
-    void bindSideExits(u64 rip);
+    void bindSideExits(u64 rip, bool fallthrough);
 
     void flushDirtyUpperGprs();
 

@@ -4304,6 +4304,10 @@ FAST_HANDLE(JMP) {
         if (rec.jumpToJoin(address)) {
             break;
         }
+        if (rec.isLaterInstruction(address)) {
+            rec.emitSideExit(BranchCond::EQ, x0, x0, address);
+            break;
+        }
 
         u64 offset = (rip - rec.getCurrentRipregValue()) + instruction.length + displacement;
         biscuit::GPR ripreg = Allocations::RIP();
