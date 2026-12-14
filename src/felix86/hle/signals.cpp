@@ -1783,10 +1783,10 @@ static bool handle_synchronous(ThreadState* current_state, siginfo_t* info, ucon
     } else if (next_instruction == expected_int1) {
         sig = SIGTRAP;
         info->si_code = TRAP_BRKPT;
-        info->si_addr = nullptr;
         SIGLOG("Hit INT1 instruction");
         ASSERT(current_block);
         actual_rip += get_instruction_length(current_state, *current_block, pc);
+        info->si_addr = (void*)actual_rip;
     } else if (next_instruction == expected_ud2) {
         sig = SIGILL;
         info->si_code = ILL_ILLOPN;
