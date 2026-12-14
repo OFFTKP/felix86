@@ -335,6 +335,10 @@ static int segmentBaseOffset(ZydisRegister segment) {
 template <typename Target>
 static void emitBranch(Assembler& as, BranchCond cond, biscuit::GPR lhs, biscuit::GPR rhs, Target target) {
     switch (cond) {
+    case BranchCond::Always: {
+        as.J(target);
+        break;
+    }
     case BranchCond::EQ: {
         as.BEQ(lhs, rhs, target);
         break;
@@ -3364,6 +3368,7 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
         flushPushpop();
     }
 
+    const bool unconditional = cond == BranchCond::Always;
     const BlockInstruction* join = compile_state.findJoin(rip_true);
     if (join && join->join_offset) {
         ASSERT(lhs != Allocations::RIP() && rhs != Allocations::RIP());
@@ -3374,7 +3379,7 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
         setRipreg(compile_state.block_start_rip);
         const u32 join_offset = *join->join_offset;
         const i64 offset = (i64)(getBlockStart() + join_offset) - (i64)as.GetCursorPointer();
-        if (IsValidBTypeImm(offset)) {
+        if (unconditional ? IsValidJTypeImm(offset) : IsValidBTypeImm(offset)) {
             emitBranch(as, cond, lhs, rhs, (i32)offset);
             return;
         }
@@ -3386,6 +3391,7 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
     side_exit.join = join;
     side_exit.block_state = compile_state.block_state;
     side_exit.x87_reset = isX87Reset();
+    side_exit.unconditional = unconditional;
     emitBranch(as, cond, lhs, rhs, &side_exit.label);
 }
 
@@ -3402,7 +3408,7 @@ void Recompiler::bindSideExits(u64 rip, bool fallthrough) {
         if (side_exit.label.IsBound() || side_exit.target != rip) {
             continue;
         }
-        if (!side_exit.x87_reset || other.pushpop_offset != 0 || !IsValidBTypeImm(offset - side_exit.branch_offset)) {
+        if (!side_exit.x87_reset || other.pushpop_offset != 0 || !side_exit.canReach(offset)) {
             continue;
         }
         if (!fallthrough && !bound) {
@@ -3438,7 +3444,7 @@ bool Recompiler::emitSideExitStubs() {
             continue;
         }
 
-        if (!IsValidBTypeImm(as.GetCodeBuffer().GetCursorOffset() - side_exit.branch_offset)) {
+        if (!side_exit.canReach(as.GetCodeBuffer().GetCursorOffset())) {
             discardSideExits();
             return false;
         }
