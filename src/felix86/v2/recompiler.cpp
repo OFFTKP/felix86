@@ -74,6 +74,9 @@ static bool flag_passthrough(const ZydisDecodedInstruction& instruction) {
     case ZYDIS_MNEMONIC_SCASQ: {
         return instruction.attributes & (ZYDIS_ATTRIB_HAS_REP | ZYDIS_ATTRIB_HAS_REPZ | ZYDIS_ATTRIB_HAS_REPNZ);
     }
+    case ZYDIS_MNEMONIC_SYSCALL: {
+        return true;
+    }
     default: {
         return false;
     }
