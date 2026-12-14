@@ -188,6 +188,28 @@ struct SignalHandlerTable;
     X(felix86_load_segment)                                                                                                                          \
     X(felix86_lsl)
 
+struct X87Sw {
+    u16 full;
+
+#define GETSET(name, bit)                                                                                                                            \
+    inline bool name() {                                                                                                                             \
+        return (this->full & (1 << bit)) != 0;                                                                                                       \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    inline void set_##name(bool value) {                                                                                                             \
+        u16 b = 1 << bit;                                                                                                                            \
+        this->full &= ~b;                                                                                                                            \
+        this->full |= b * value;                                                                                                                     \
+    }
+
+    GETSET(pe, 5)
+    GETSET(ue, 4)
+    GETSET(oe, 3)
+    GETSET(de, 1)
+    GETSET(ie, 0)
+#undef GETSET
+};
+
 struct UserContext {
     u64 gprs[16]{};
     u64 rip{};
@@ -220,8 +242,9 @@ struct UserContext {
     u64 ssbase{};
     u64 esbase{};
     u32 mxcsr{0x1F80}; // default value
+    bool fpu_ignore_flags_but_inexact{};
     u16 fpu_cw{0x37F};
-    u16 fpu_sw{};
+    X87Sw fpu_sw{};
     u8 fpu_tw = 0;
     u8 fpu_top{};
     u64 fpu_ip{};

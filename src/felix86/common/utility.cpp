@@ -1,4 +1,6 @@
 #include <array>
+#include <cfenv>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <sys/ioctl.h>
@@ -14,10 +16,13 @@
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
+#include "felix86/common/xsave.hpp"
 #include "felix86/hle/cpuid.hpp"
 #include "felix86/hle/ptrace.hpp"
 #include "felix86/v2/recompiler.hpp"
 #include "fmt/format.h"
+#include "softfloat.h"
+#include "softfloat_types.h"
 
 #ifdef __riscv
 #include <sys/cachectl.h>
@@ -727,7 +732,7 @@ void felix86_fsin(ThreadState* state) {
     memcpy(&boop, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::sin(boop);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fcos(ThreadState* state) {
@@ -735,7 +740,7 @@ void felix86_fcos(ThreadState* state) {
     memcpy(&boop, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::cos(boop);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fsincos(ThreadState* state) {
@@ -745,7 +750,7 @@ void felix86_fsincos(ThreadState* state) {
     state->ctx.fpu_top &= 0b111;
     state->ctx.fpu_tw |= 0b1 << state->ctx.fpu_top;
     sincos(boop, (double*)&state->ctx.st[TOP(1)], (double*)&state->ctx.st[TOP(0)]);
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fptan(ThreadState* state) {
@@ -753,7 +758,7 @@ void felix86_fptan(ThreadState* state) {
     memcpy(&st0, &state->ctx.st[TOP(0)], sizeof(double));
     double result = ::tan(st0);
     memcpy(&state->ctx.st[TOP(0)], &result, sizeof(double));
-    state->ctx.fpu_sw &= ~C2_BIT;
+    state->ctx.fpu_sw.full &= ~C2_BIT;
 }
 
 void felix86_fpatan(ThreadState* state) {
@@ -1267,15 +1272,15 @@ void felix86_fprem(ThreadState* state) {
     if (D < 64) {
         const i64 Q = (i64)(trunc(st0d / st1d));
         st0d -= st1d * Q;
-        state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-        state->ctx.fpu_sw |= (Q & 1) ? C1_BIT : 0;
-        state->ctx.fpu_sw |= (Q & 2) ? C3_BIT : 0;
-        state->ctx.fpu_sw |= (Q & 4) ? C0_BIT : 0;
+        state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+        state->ctx.fpu_sw.full |= (Q & 1) ? C1_BIT : 0;
+        state->ctx.fpu_sw.full |= (Q & 2) ? C3_BIT : 0;
+        state->ctx.fpu_sw.full |= (Q & 4) ? C0_BIT : 0;
     } else {
         const double p2 = exp2(D - 32);
         const i64 Q = trunc((st0d / st1d) / p2);
         st0d -= st1d * Q * p2;
-        state->ctx.fpu_sw |= C2_BIT;
+        state->ctx.fpu_sw.full |= C2_BIT;
     }
 
     // Writeback the new ST(0) value
@@ -1305,11 +1310,11 @@ void felix86_fxam(ThreadState* state) {
     bool c2 = (c3c2c0 >> 1) & 1;
     bool c3 = (c3c2c0 >> 2) & 1;
 
-    state->ctx.fpu_sw &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
-    state->ctx.fpu_sw |= c0 ? C0_BIT : 0;
-    state->ctx.fpu_sw |= c1 ? C1_BIT : 0;
-    state->ctx.fpu_sw |= c2 ? C2_BIT : 0;
-    state->ctx.fpu_sw |= c3 ? C3_BIT : 0;
+    state->ctx.fpu_sw.full &= ~(C0_BIT | C1_BIT | C2_BIT | C3_BIT);
+    state->ctx.fpu_sw.full |= c0 ? C0_BIT : 0;
+    state->ctx.fpu_sw.full |= c1 ? C1_BIT : 0;
+    state->ctx.fpu_sw.full |= c2 ? C2_BIT : 0;
+    state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
 // TODO: One day we need to make this better. It serves to hide some felix86 related files from /proc/self/maps
@@ -1783,14 +1788,29 @@ extern "C" u8 softfloat_getRoundingMode() {
 
 extern "C" void softfloat_raiseFlags(u8 flags) {
     ThreadState* state = ThreadState::Get();
-    if (flags & ~1) {
-        WARN("Raising unhandled exceptions: %x", flags);
+
+    if (flags & softfloat_flag_inexact) {
+        state->ctx.fpu_sw.set_pe(true);
     }
-    switch (flags) {
-    case softfloat_flag_invalid: {
-        state->ctx.fpu_sw |= 1 << 0;
-        break;
+
+    if (state->ctx.fpu_ignore_flags_but_inexact) {
+        return;
     }
+
+    if (flags & softfloat_flag_underflow) {
+        state->ctx.fpu_sw.set_ue(true);
+    }
+
+    if (flags & softfloat_flag_overflow) {
+        state->ctx.fpu_sw.set_oe(true);
+    }
+
+    if (flags & softfloat_flag_infinite) {
+        WARN("Raising unhandled exceptions: infinite");
+    }
+
+    if (flags & softfloat_flag_invalid) {
+        state->ctx.fpu_sw.set_ie(true);
     }
 }
 
