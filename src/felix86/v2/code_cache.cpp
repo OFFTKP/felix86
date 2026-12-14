@@ -164,12 +164,15 @@ bool CodeCache::invalidateBlock(BlockMetadata* block) {
     return Recompiler::patchBlockEntry(code);
 }
 
-u64 CodeCache::getGuestRip(BlockMetadata* block, u64 host_pc) {
+u64 CodeCache::getGuestRip(BlockMetadata* block, u64 host_pc, u32* index) {
     u64 host_address = (u64)getBlockCode(block);
     u64 rip = block->guest_address.rip();
     for (u32 i = 0; i < block->count; i++) {
         const u64 size = block->translation_sizes[i].riscv_instructions_size;
         if (host_pc >= host_address && host_pc < host_address + size) {
+            if (index) {
+                *index = i;
+            }
             return rip;
         }
         host_address += size;

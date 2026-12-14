@@ -35,6 +35,14 @@
 static constexpr int max_side_exits = 64;
 static constexpr size_t max_superblock_instructions = 256;
 static constexpr u64 max_forward_gap = 128;
+static constexpr u16 rsp_bit = 1 << (X86_REF_RSP - X86_REF_RAX);
+
+static void assertJoinEdge(const BlockState& state, bool x87_reset, u16 allowed_dirty) {
+    ASSERT(x87_reset);
+    ASSERT(state.fsrm_sse);
+    ASSERT(state.pushpop_offset == 0);
+    ASSERT((state.dirty_upper_gprs & ~allowed_dirty) == 0);
+}
 
 static bool fitsInScanPage(u64 rip, u64 start_page) {
     return (rip & ~0xFFFull) == start_page && rip + ZYDIS_MAX_INSTRUCTION_LENGTH <= start_page + 0x1000;
@@ -186,6 +194,10 @@ static bool isDirectJump(const BlockInstruction& current) {
 
 static u64 jumpTarget(const BlockInstruction& current) {
     return current.rip + current.instruction.length + current.operands[0].imm.value.s;
+}
+
+static bool isBackwardJcc(const BlockInstruction& current) {
+    return current.flow == Flow::Inline && isDirectJump(current) && jumpTarget(current) < current.rip;
 }
 
 static u64 getForwardRipRelativeWrite(const BlockInstruction& current) {
@@ -421,9 +433,18 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
     if (at_loop_head) {
         // In this case we need to correct the RIP, as it holds the block start. There's no block to invalidate
         // or caller to unlink, so just return afterwards.
-        const u64 loop_head_rip = code_cache.getGuestRip(block, (u64)invalid_block);
+        u32 index = 0;
+        const u64 loop_head_rip = code_cache.getGuestRip(block, (u64)invalid_block, &index);
         ASSERT(loop_head_rip != 0);
         state->SetRip(loop_head_rip);
+        const u16* dirty = block->dirtyUpperGprs();
+        if (dirty) {
+            for (int i = 0; i < 16; i++) {
+                if ((dirty[index] >> i) & 1) {
+                    state->ctx.gprs[i] = (u32)state->ctx.gprs[i];
+                }
+            }
+        }
         return;
     }
 
@@ -763,6 +784,18 @@ void Recompiler::loadSSERoundingMode() {
 }
 
 SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_end) {
+    const ptrdiff_t start = as.GetCodeBuffer().GetCursorOffset();
+    for (unsigned attempt = 0;; attempt++) {
+        ASSERT(attempt < 3);
+        const auto result = compileSequenceAttempt(mode32, rip, protect_end, attempt);
+        if (result != SequenceResult::WidthsMisprediction) {
+            return result;
+        }
+        as.RewindBuffer(start);
+    }
+}
+
+SequenceResult Recompiler::compileSequenceAttempt(bool mode32, u64 rip, u64* protect_end, unsigned attempt) {
     const u64 start_rip = rip;
     const bool is_single_step = isSingleStepping();
     compile_state.link_sites.clear();
@@ -832,6 +865,23 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
     compile_state.dirty_upper_gprs.clear();
 
     resetBlockState(rip);
+    compile_state.widths_mispredicted = false;
+    switch (attempt) {
+    case 0: {
+        compile_state.predicted_widths.clear();
+        [[fallthrough]];
+    }
+    case 1: {
+        if (compile_state.has_loop_heads && !g_config.paranoid) {
+            compile_state.predicted_widths.resize(compile_state.instructions.size(), ZextFacts{0xFFFF, 0xFFFF, 0xFFFF});
+        }
+        break;
+    }
+    default: {
+        compile_state.predicted_widths.clear();
+        break;
+    }
+    }
     computeElidableZext32();
 
     bool ran_mmx_once = false;
@@ -856,7 +906,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         // If we are on a dead path (e.g. after RET/JMP, and no previous or later branch jumps here)
         // then add the instruction to the translation sizes and move on
         compile_state.translation_sizes[index].x86_instruction_size = instruction.length;
-        if (!block_instruction.reachable || compile_state.skip_next) {
+        if (block_instruction.flow == Flow::Unreachable || compile_state.skip_next) {
             compile_state.skip_next = false;
             continue;
         }
@@ -889,7 +939,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         resetScratch();
         ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
         if (index != 0) {
-            const bool previous_was_fallthrough = compile_state.instructions[index - 1].falls_through;
+            const bool previous_was_fallthrough = compile_state.instructions[index - 1].flow == Flow::Inline;
             bindSideExits(rip, previous_was_fallthrough);
         }
 
@@ -969,6 +1019,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
             loadSSERoundingMode();
         }
 
+        ASSERT(!block_instruction.is_join || compile_state.block_state.dirty_upper_gprs == block_instruction.loop_dirty_upper_gprs);
         if (compile_state.block_state.dirty_upper_gprs) {
             compile_state.dirty_upper_gprs.resize(compile_state.translation_sizes.size());
             compile_state.dirty_upper_gprs[index] = compile_state.block_state.dirty_upper_gprs;
@@ -1027,7 +1078,7 @@ SequenceResult Recompiler::compileSequence(bool mode32, u64 rip, u64* protect_en
         }
     }
 
-    return SequenceResult::Compiled;
+    return compile_state.widths_mispredicted ? SequenceResult::WidthsMisprediction : SequenceResult::Compiled;
 }
 
 std::optional<std::pair<ZydisDecodedInstruction*, ZydisDecodedOperand*>> Recompiler::getNextInstruction() {
@@ -1742,14 +1793,25 @@ void Recompiler::computeElidableZext32() {
     }
 
     u16 upper_live = 0xFFFF;
+    u16 elided = 0;
     for (size_t i = compile_state.instructions.size(); i-- > 0;) {
         BlockInstruction& block_instruction = compile_state.instructions[i];
-        if (!block_instruction.reachable) {
+        if (block_instruction.flow == Flow::Unreachable) {
             continue;
         }
         const ZydisDecodedInstruction& instruction = block_instruction.instruction;
         const OperandArray& operands = block_instruction.operands;
+        if (!compile_state.predicted_widths.empty() && isBackwardJcc(block_instruction) && compile_state.findJoin(jumpTarget(block_instruction))) {
+            for (int j = 0; j < instruction.operand_count; j++) {
+                ASSERT(operands[j].type != ZYDIS_OPERAND_TYPE_REGISTER || !isGPRClass(operands[j].reg.value));
+            }
+            block_instruction.full_gpr_writes = 0;
+            upper_live = 0;
+            elided = 0;
+            continue;
+        }
         if (!readsOnlyLowHalfOf32BitOperands(instruction, operands)) {
+            elided = 0;
             upper_live = 0xFFFF;
             continue;
         }
@@ -1794,6 +1856,11 @@ void Recompiler::computeElidableZext32() {
         block_instruction.elidable_zext32 = defs32 & ~upper_live;
         block_instruction.full_gpr_writes = defs;
         upper_live = (upper_live & ~defs) | uses;
+        elided |= block_instruction.elidable_zext32;
+        if (block_instruction.is_join && !compile_state.predicted_widths.empty()) {
+            block_instruction.loop_dirty_upper_gprs = elided & ~upper_live & ~rsp_bit;
+            elided = 0;
+        }
     }
 }
 
@@ -1890,13 +1957,14 @@ bool Recompiler::checkIfBreakpoint(u64 rip) {
     return getBreakpointIndex(rip) != -1;
 }
 
-void Recompiler::flushDirtyUpperGprs() {
+void Recompiler::flushDirtyUpperGprs(u16 mask) {
     for (int ref = X86_REF_RAX; ref <= X86_REF_R15; ref++) {
         u16 bit = 1 << (ref - X86_REF_RAX);
-        if (compile_state.block_state.dirty_upper_gprs & bit) {
+        if (compile_state.block_state.dirty_upper_gprs & mask & bit) {
             biscuit::GPR reg = Allocations::allocatedGPR((x86_ref_e)ref);
             as.ZEXTW(reg, reg);
             compile_state.block_state.dirty_upper_gprs &= ~bit;
+            compile_state.block_state.zext.set(ref - X86_REF_RAX, 32);
         }
     }
 }
@@ -2487,7 +2555,7 @@ void Recompiler::restoreState() {
     const ScratchAllocator saved_scratches = compile_state.scratches;
     resetVectorState();
     compile_state.block_state.zext = {};
-    if (compile_state.mode32 && !g_config.paranoid && !(compile_state.block_state.dirty_upper_gprs & (1 << (X86_REF_RSP - X86_REF_RAX)))) {
+    if (compile_state.mode32 && !g_config.paranoid && !(compile_state.block_state.dirty_upper_gprs & rsp_bit)) {
         compile_state.block_state.zext.set(X86_REF_RSP - X86_REF_RAX, 32);
     }
 
@@ -2702,6 +2770,7 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
         }
 
         auto& current = instructions.emplace_back();
+        current.index = instructions.size() - 1;
         current.rip = rip;
         auto& instruction = current.instruction;
         const auto mnemonic = decode(rip, instruction, current.operands, true);
@@ -2731,7 +2800,7 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
             pending.pop();
             if (target < rip) {
                 auto* entry = compile_state.findInstruction(target);
-                if (entry && !entry->reachable) {
+                if (entry && entry->flow == Flow::Unreachable) {
                     return entry - instructions.data();
                 }
                 continue;
@@ -2755,7 +2824,7 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
     const auto end_at_first_exit = [&]() {
         ASSERT(first_exit > 0);
         instructions.resize(first_exit);
-        instructions.back().falls_through = false;
+        instructions.back().flow = Flow::Exit;
         compile_state.scan_end = instructions.back().rip + instructions.back().instruction.length;
         compile_state.block_big = false;
     };
@@ -2767,10 +2836,9 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
                 break;
             }
             auto& current = instructions[index];
-            if (current.reachable) {
+            if (current.flow != Flow::Unreachable) {
                 break;
             }
-            current.reachable = true;
             const bool at_end = index + 1 == instructions.size();
             if (at_end) {
                 compile_state.scan_end = rip;
@@ -2781,7 +2849,7 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
             const BlockEnd end = get_block_end(instruction, compile_state.mode32);
             const bool guest_exit = mnemonic == ZYDIS_MNEMONIC_INVLPG && operands[0].mem.base == ZYDIS_REGISTER_RDX;
             const bool terminal = end.jump || end.ret || end.call || end.illegal || end.int3 || guest_exit;
-            current.falls_through = !terminal;
+            current.flow = terminal ? Flow::Exit : Flow::Inline;
             if (single_step || checkIfBreakpoint(current.rip) || decode_failed) {
                 can_grow = false;
                 break;
@@ -2842,20 +2910,20 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
             if (!is_jcc) {
                 break;
             }
-            current.falls_through = true;
+            current.flow = Flow::Inline;
         }
     }
 
-    while (!instructions.back().reachable) {
+    while (instructions.back().flow == Flow::Unreachable) {
         instructions.pop_back();
     }
     auto& last = instructions.back();
     if (isDirectJump(last)) {
-        last.falls_through = false;
+        last.flow = Flow::Exit;
     }
     // If a jump/ret/call/... that would end the block anyway, don't mark this block as big
     // This way if current_block_big == true we know that it doesn't end in a block-ending instruction
-    compile_state.block_big = last.falls_through && !checkIfBreakpoint(last.rip);
+    compile_state.block_big = last.flow == Flow::Inline && !checkIfBreakpoint(last.rip);
     return !decode_failed;
 }
 
@@ -2874,7 +2942,7 @@ void Recompiler::markLoopHeads(bool superblocks) {
         return;
     }
     for (const auto& current : compile_state.instructions) {
-        if (!current.reachable) {
+        if (current.flow == Flow::Unreachable) {
             continue;
         }
         const auto& instruction = current.instruction;
@@ -2886,7 +2954,7 @@ void Recompiler::markLoopHeads(bool superblocks) {
         if (target != compile_state.block_start_rip && (!superblocks || !isDirectJump(current) || target > current.rip)) {
             continue;
         }
-        if (auto* entry = compile_state.findInstruction(target); entry && entry->reachable) {
+        if (auto* entry = compile_state.findInstruction(target); entry && entry->flow != Flow::Unreachable) {
             entry->is_join = true;
             compile_state.has_loop_heads = true;
         }
@@ -2931,7 +2999,7 @@ void Recompiler::analyzeFlags(bool scan_branches) {
     if (scan_branches && !isSingleStepping()) {
         int instrs_left = scan_ahead_budget;
         for (auto& current : instructions) {
-            if (current.reachable && isDirectJump(current) && instrs_left > 0) {
+            if (current.flow != Flow::Unreachable && isDirectJump(current) && instrs_left > 0) {
                 current.flags_needed_after = scanBranchFlags(current, instrs_left);
             }
         }
@@ -2940,11 +3008,11 @@ void Recompiler::analyzeFlags(bool scan_branches) {
     ZydisAccessedFlagsMask live = ALL_CPUFLAGS;
     for (size_t i = instructions.size(); i-- > 0;) {
         auto& current = instructions[i];
-        if (!current.reachable) {
+        if (current.flow == Flow::Unreachable) {
             continue;
         }
         const auto& instruction = current.instruction;
-        if (!current.falls_through || i + 1 == instructions.size()) {
+        if (current.flow != Flow::Inline || i + 1 == instructions.size()) {
             live = current.flags_needed_after;
         } else if (isDirectJump(current)) {
             live |= current.flags_needed_after;
@@ -3373,29 +3441,38 @@ void Recompiler::emitSideExit(BranchCond cond, biscuit::GPR lhs, biscuit::GPR rh
 
     const bool unconditional = cond == BranchCond::Always;
     const BlockInstruction* join = compile_state.findJoin(rip_true);
+    auto emitSideExitBranch = [&] {
+        SideExit& side_exit = compile_state.side_exits.emplace_back();
+        side_exit.branch_offset = as.GetCodeBuffer().GetCursorOffset();
+        side_exit.target = rip_true;
+        side_exit.join = join;
+        side_exit.block_state = compile_state.block_state;
+        side_exit.x87_reset = isX87Reset();
+        side_exit.unconditional = unconditional;
+        emitBranch(as, cond, lhs, rhs, &side_exit.label);
+    };
+
     if (join && join->join_offset) {
         ASSERT(lhs != Allocations::RIP() && rhs != Allocations::RIP());
-        ASSERT(compile_state.block_state.dirty_upper_gprs == 0);
         // We are about to jump to a loop head, set ripreg to block start if not already so
         // which can happen if a syscall happened previously. We don't set it to the rip of the loop head itself,
         // because then tight loops would need extra ripreg fixup instructions
         setRipreg(compile_state.block_start_rip);
+        checkLoopWidths(*join, compile_state.block_state);
+        flushDirtyUpperGprs(~join->loop_dirty_upper_gprs);
+        assertJoinEdge(compile_state.block_state, isX87Reset(), join->loop_dirty_upper_gprs);
         const u32 join_offset = *join->join_offset;
         const i64 offset = (i64)(getBlockStart() + join_offset) - (i64)as.GetCursorPointer();
         if (unconditional ? IsValidJTypeImm(offset) : IsValidBTypeImm(offset)) {
             emitBranch(as, cond, lhs, rhs, (i32)offset);
-            return;
+            flushDirtyUpperGprs();
+        } else {
+            flushDirtyUpperGprs();
+            emitSideExitBranch();
         }
+    } else {
+        emitSideExitBranch();
     }
-
-    SideExit& side_exit = compile_state.side_exits.emplace_back();
-    side_exit.branch_offset = as.GetCodeBuffer().GetCursorOffset();
-    side_exit.target = rip_true;
-    side_exit.join = join;
-    side_exit.block_state = compile_state.block_state;
-    side_exit.x87_reset = isX87Reset();
-    side_exit.unconditional = unconditional;
-    emitBranch(as, cond, lhs, rhs, &side_exit.label);
 }
 
 void Recompiler::bindSideExits(u64 rip, bool fallthrough) {
@@ -3455,6 +3532,8 @@ bool Recompiler::emitSideExitStubs() {
         as.Bind(&side_exit.label);
         if (side_exit.join) {
             ASSERT(side_exit.join->join_offset.has_value());
+            assertJoinEdge(side_exit.block_state, side_exit.x87_reset, 0);
+            checkLoopWidths(*side_exit.join, side_exit.block_state);
             emitJumpToJoin(*side_exit.join->join_offset, side_exit.block_state);
             continue;
         }
@@ -3506,16 +3585,57 @@ void Recompiler::setRipreg(u64 rip) {
     setCurrentRipregValue(rip);
 }
 
+void Recompiler::checkLoopWidths(const BlockInstruction& head, const BlockState& edge) {
+    if (compile_state.predicted_widths.empty()) {
+        return;
+    }
+    auto& expected = compile_state.predicted_widths[head.index];
+    auto incoming = edge.zext;
+    incoming.below32 |= edge.dirty_upper_gprs;
+    compile_state.widths_mispredicted |=
+        (expected.below8 & ~incoming.below8) | (expected.below16 & ~incoming.below16) | (expected.below32 & ~incoming.below32);
+    expected.meet(incoming);
+}
+
 void Recompiler::emitJoin(BlockInstruction& block_instruction) {
-    ASSERT(isX87Reset() && compile_state.block_state.fsrm_sse && compile_state.block_state.pushpop_offset == 0);
+    assertJoinEdge(compile_state.block_state, isX87Reset(), 0xFFFF);
     flushDirtyUpperGprs();
     setRipreg(compile_state.block_start_rip);
+    const auto facts = compile_state.block_state.zext;
     resetTrackedState();
+    if (!compile_state.predicted_widths.empty()) {
+        auto& widths = compile_state.predicted_widths[compile_state.instruction_index];
+        widths.meet(facts);
+        block_instruction.loop_dirty_upper_gprs &= widths.below32;
+        const u16 clean = ~block_instruction.loop_dirty_upper_gprs;
+        auto& instructions = compile_state.instructions;
+        for (size_t i = compile_state.instruction_index + 1; i < instructions.size(); i++) {
+            if (!isBackwardJcc(instructions[i]) || jumpTarget(instructions[i]) != block_instruction.rip) {
+                continue;
+            }
+            u16 flushed = clean;
+            for (size_t j = i; j > compile_state.instruction_index; j--) {
+                auto& previous = instructions[j - 1];
+                if (flushed == 0 || isDirectJump(previous)) {
+                    break;
+                }
+                previous.elidable_zext32 &= ~flushed;
+                flushed &= ~previous.full_gpr_writes;
+            }
+        }
+        widths.meet({clean, clean, 0xFFFF});
+        compile_state.block_state.zext = widths;
+        compile_state.block_state.zext.below32 &= clean;
+        compile_state.block_state.dirty_upper_gprs = block_instruction.loop_dirty_upper_gprs;
+    }
+    ASSERT((compile_state.block_state.dirty_upper_gprs & compile_state.block_state.zext.below32) == 0);
+    ASSERT((block_instruction.loop_dirty_upper_gprs & rsp_bit) == 0);
     if ((u64)as.GetCursorPointer() & 0x2) {
         as.C_NOP();
     }
 
     block_instruction.join_offset = (u64)as.GetCursorPointer() - getBlockStart();
+    ASSERT((*block_instruction.join_offset & 0x3) == 0);
     insertSafepoint(Safepoint::LoopHead);
 }
 
@@ -3525,6 +3645,8 @@ bool Recompiler::jumpToJoin(u64 rip) {
         return false;
     }
 
+    assertJoinEdge(compile_state.block_state, isX87Reset(), 0);
+    checkLoopWidths(*join, compile_state.block_state);
     emitJumpToJoin(*join->join_offset, compile_state.block_state);
     return true;
 }

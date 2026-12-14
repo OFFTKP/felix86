@@ -196,7 +196,7 @@ struct CodeCache {
 
     BlockMetadata* getBlockByHostPc(u64 host_pc);
 
-    u64 getGuestRip(BlockMetadata* block, u64 host_pc);
+    u64 getGuestRip(BlockMetadata* block, u64 host_pc, u32* index = nullptr);
 
     void addPendingLink(TaggedAddress address, u64 link) {
         pending_links[address].push_back(link);

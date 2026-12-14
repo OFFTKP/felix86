@@ -39,6 +39,9 @@ enum class SequenceResult {
     Modified,
     Overran,
     SideExitOutOfRange,
+    // We predict what the instruction widths will be like (because we don't know until we emit the code)
+    // and if our prediction breaks we need to try to compile again
+    WidthsMisprediction,
 };
 
 struct AllocatedX87Reg {
@@ -205,6 +208,8 @@ struct CompileState {
     std::vector<SideExit> side_exits;
     bool superblocks_disabled = false;
     bool has_loop_heads = false;
+    bool widths_mispredicted = false;
+    std::vector<ZextFacts> predicted_widths;
     ZydisBookkeeping zydis_bookkeeping{};
 
     std::vector<LinkSite> link_sites;
@@ -377,8 +382,9 @@ struct Recompiler {
         if (target <= compile_state.rip || target >= compile_state.scan_end) {
             return false;
         }
-        const auto* entry = compile_state.findInstruction(target); // target could be in the middle of an instruction, so ensure its an actual instruction too
-        return entry && entry->reachable;
+        const auto* entry =
+            compile_state.findInstruction(target); // target could be in the middle of an instruction, so ensure its an actual instruction too
+        return entry && entry->flow != Flow::Unreachable;
     }
 
     void zext(biscuit::GPR dest, biscuit::GPR src, x86_size_e size);
@@ -958,6 +964,8 @@ struct Recompiler {
     }
 
 private:
+    SequenceResult compileSequenceAttempt(bool mode32, u64 rip, u64* protect_end, unsigned attempt);
+
     bool scanAhead(u64 rip);
 
     bool discoverInstructions(u64 rip, bool& superblocks);
@@ -994,10 +1002,11 @@ private:
 
     void bindSideExits(u64 rip, bool fallthrough);
 
-    void flushDirtyUpperGprs();
+    void flushDirtyUpperGprs(u16 mask = 0xFFFF);
 
     void setRipreg(u64 rip);
 
+    void checkLoopWidths(const BlockInstruction& head, const BlockState& edge);
     void emitJoin(BlockInstruction& block_instruction);
 
     void emitJumpToJoin(u32 join_offset, const BlockState& state);
