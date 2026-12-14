@@ -1,14 +1,14 @@
+#include <bit>
+#include <cstdint>
 #include "felix86/common/state.hpp"
+#include "felix86/common/xsave.hpp"
+#include "softfloat_types.h"
 extern "C" {
 #include "softfloat.h"
 }
 #include "cephes.h"
 
 static_assert(sizeof(extFloat80_t) == 10);
-
-static bool isNaN80(extFloat80_t* v) {
-    return ((v->signExp & 0x7FFF) == 0x7FFF) && (v->signif & 0x7FFFFFFFFFFFFFFFull);
-}
 
 static void clearC2(ThreadState* state) {
     state->ctx.fpu_sw.full &= ~C2_BIT;
@@ -41,6 +41,18 @@ static void markRegFull(ThreadState* state, const extFloat80_t* reg) {
     u8 tw = state->ctx.fpu_tw;
     tw |= (1 << index);
     state->ctx.fpu_tw = tw;
+}
+
+static void checkRegIndex(ThreadState* state, u64 reg) {
+    bool is_reg = reg >= 0 && reg <= 7;
+    u8 tw = state->ctx.fpu_tw;
+    if (is_reg) {
+        int index = ((u64)reg - (u64)&state->ctx.st[0]) / sizeof(Float80);
+        u8 status = (tw >> index) & 0b1;
+        if (status == 0b0) {
+            X87LOG("Reg %d is empty in tag word during x87 instruction, RIP: %lx", index, state->GetRip());
+        }
+    }
 }
 
 static void checkReg(ThreadState* state, const extFloat80_t* reg) {
@@ -188,6 +200,100 @@ static bool fpu_operation_integer(ThreadState* state, extFloat80_t* lhs, extFloa
     return true;
 }
 
+static bool f80_is_denormal(Float80* f80) {
+    return (f80->exponent & 0x7fff) == 0 && f80->significand != 0 && (f80->significand & ((uint64_t)1 << 63)) == 0;
+}
+
+static void f80_check(ThreadState* state, Float80* f80) {
+    if ((f80->exponent & ~(1 << 15)) == 0 && f80->significand & ((uint64_t)1 << 63)) {
+        // J bit is set, psuedo-subnormal.
+        state->ctx.fpu_sw.set_de(true);
+        f80->exponent = 1;
+    } else {
+        bool de = state->ctx.fpu_sw.de();
+        state->ctx.fpu_sw.set_de(de | f80_is_denormal(f80));
+    }
+}
+
+static extFloat80_t* x87_get_checked_ref(ThreadState* state, u8 idx) {
+    Float80* f80 = &state->ctx.st[idx];
+    f80_check(state, f80);
+    return (extFloat80_t*)f80;
+}
+
+static extFloat80_t x87_get_checked(ThreadState* state, u8 idx) {
+    Float80 f80 = state->ctx.st[idx];
+    f80_check(state, &f80);
+    return std::bit_cast<extFloat80_t>(f80);
+}
+
+static bool f128_biteq(float128_t l, float128_t r) {
+    return l.v[0] == r.v[0] && l.v[1] == r.v[1];
+}
+
+static bool f80_is_invalid(const extFloat80_t* x) {
+    return (x->signExp & 0x7FFF) == 0x7FFF && !((x->signif & (1ULL << 63)));
+}
+
+static bool f80_is_unnormal(const extFloat80_t* x) {
+    uint16_t exp = x->signExp & 0x7FFF;
+    return exp != 0x7FFF && exp != 0 && !(x->signif & (1ULL << 63));
+}
+
+static bool f80_is_nan(const extFloat80_t* x) {
+    return (x->signExp & 0x7FFF) == 0x7FFF && (x->signif & (1ULL << 63)) && (x->signif & ~(1ULL << 63));
+}
+
+static bool f80_is_nan_signaling(const extFloat80_t* x) {
+    return (x->signExp & 0x7FFF) == 0x7FFF && (x->signif & (1ULL << 63)) && (x->signif & ~(1ULL << 63)) && !(x->signif & (1ULL << 62));
+}
+
+static bool f80_is_inf(const extFloat80_t* x) {
+    return (x->signExp & 0x7FFF) == 0x7FFF && (x->signif & (1ULL << 63)) && !(x->signif & ~(1ULL << 63));
+}
+
+static bool f80_is_normal_or_subnormal(const extFloat80_t* x) {
+    return (x->signExp & 0x7FFF) != 0x7FFF;
+}
+
+static bool f64_is_nan(float64_t f64) {
+    return (f64.v & 0x7FF0000000000000ULL) == 0x7FF0000000000000ULL && (f64.v & 0xFFFFFFFFFFFFFULL) != 0;
+}
+
+static bool f64_is_signaling_nan(float64_t f64) {
+    return f64_is_nan(f64) && !(f64.v & (1ULL << 51));
+}
+
+static bool f32_is_nan(float32_t f32) {
+    return (f32.v & 0x7F800000U) == 0x7F800000U && (f32.v & 0x7FFFFFU) != 0;
+}
+
+static bool f32_is_signaling_nan(float32_t f32) {
+    return f32_is_nan(f32) && !(f32.v & (1U << 22));
+}
+
+namespace f128_consts {
+constexpr float128_t ONE = {0x0000000000000000, 0x3FFF000000000000};
+constexpr float128_t LN2 = {0xFEFA39EF35793C76ULL, 0x3FFE62E42FEFA39EULL};
+constexpr float128_t INV_LN2 = {0xE1777D0FFDA0D23AULL, 0x3FFF71547652B82FULL};
+} // namespace f128_consts
+
+namespace f80_consts {
+constexpr extFloat80_t QNAN = {0xC000000000000000ULL, 0x7FFF};
+constexpr extFloat80_t SNAN = {0x8000000000000000ULL, 0x7FFF};
+constexpr extFloat80_t INDEFINITE{0xC000000000000000, 0xFFFF};
+} // namespace f80_consts
+
+namespace f64_consts {
+float64_t QNAN = {0x7FF8000000000000ULL};
+float64_t SNAN = {0x7FF0000000000000ULL};
+} // namespace f64_consts
+
+namespace f32_consts {
+constexpr float32_t QNAN = {0x7FC00000};
+constexpr float32_t SNAN = {0x7F800000};
+} // namespace f32_consts
+
 void felix86_x87_FLD(ThreadState* state, extFloat80_t* mem, int size) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
     extFloat80_t f80storage;
@@ -205,14 +311,26 @@ void felix86_x87_FLD(ThreadState* state, extFloat80_t* mem, int size) {
         if (!read) {
             return;
         }
-        f64_to_extF80M(f64, f80p);
+        if (f64_is_nan(f64)) {
+            *f80p = f64_is_signaling_nan(f64) ? f80_consts::SNAN : f80_consts::QNAN;
+            f80p->signExp |= (f64.v >> 48) & 0x8000;
+            f80p->signif |= (f64.v & 0xFFFFFFFFFFFFFULL) << 11;
+        } else {
+            f64_to_extF80M(f64, f80p);
+        }
     } else if (size == 32) {
         float32_t f32;
         bool read = safe_memcpy(&f32, mem, sizeof(float32_t));
         if (!read) {
             return;
         }
-        f32_to_extF80M(f32, f80p);
+        if (f32_is_nan(f32)) {
+            *f80p = f32_is_signaling_nan(f32) ? f80_consts::SNAN : f80_consts::QNAN;
+            f80p->signExp |= (f32.v >> 16) & 0x8000;
+            f80p->signif |= (uint64_t)(f32.v & 0x7FFFFF) << 40;
+        } else {
+            f32_to_extF80M(f32, f80p);
+        }
     } else {
         UNREACHABLE();
     }
@@ -249,21 +367,54 @@ void felix86_x87_FILD(ThreadState* state, extFloat80_t* mem, int size) {
     push(state, &f80);
 }
 
+#define ARITH_ERROR_PROPOGATE(should_pop, state, reverse, lhs, rhs)                                                                                  \
+    do {                                                                                                                                             \
+        auto l = reverse ? rhs : lhs;                                                                                                                \
+        auto r = reverse ? lhs : rhs;                                                                                                                \
+        if (f80_is_nan(r)) {                                                                                                                         \
+            *l = *r;                                                                                                                                 \
+            if ((r->signif & (1ULL << 62)) == 0) {                                                                                                   \
+                state->ctx.fpu_sw.set_ie(true);                                                                                                      \
+                l->signif |= (1ULL << 62);                                                                                                           \
+            }                                                                                                                                        \
+            if (should_pop)                                                                                                                          \
+                pop(state);                                                                                                                          \
+            return;                                                                                                                                  \
+        } else if (f80_is_nan(l)) {                                                                                                                  \
+            if ((l->signif & (1ULL << 62)) == 0) {                                                                                                   \
+                state->ctx.fpu_sw.set_ie(true);                                                                                                      \
+                l->signif |= (1ULL << 62);                                                                                                           \
+            }                                                                                                                                        \
+            if (should_pop)                                                                                                                          \
+                pop(state);                                                                                                                          \
+            return;                                                                                                                                  \
+        } else if (f80_is_invalid(l) || f80_is_invalid(r) || f80_is_unnormal(l) || f80_is_unnormal(r)) {                                             \
+            *lhs = f80_consts::INDEFINITE;                                                                                                           \
+            state->ctx.fpu_sw.set_ie(true);                                                                                                          \
+            if (should_pop)                                                                                                                          \
+                pop(state);                                                                                                                          \
+            return;                                                                                                                                  \
+        }                                                                                                                                            \
+    } while (0)
+
 #define COMMON_ARITHMETIC(name_lower, name_upper, reverse)                                                                                           \
     void felix86_x87_F##name_upper(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs, int size) {                                             \
         FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);                                                    \
+        ARITH_ERROR_PROPOGATE(false, state, reverse, lhs, rhs);                                                                                      \
         if (!fpu_operation(state, lhs, rhs, size, &extF80M_##name_lower, reverse)) {                                                                 \
             return;                                                                                                                                  \
         }                                                                                                                                            \
     }                                                                                                                                                \
     void felix86_x87_FI##name_upper(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs, int size) {                                            \
         FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);                                                    \
+        ARITH_ERROR_PROPOGATE(false, state, reverse, lhs, rhs);                                                                                      \
         if (!fpu_operation_integer(state, lhs, rhs, size, &extF80M_##name_lower, reverse)) {                                                         \
             return;                                                                                                                                  \
         }                                                                                                                                            \
     }                                                                                                                                                \
     void felix86_x87_F##name_upper##P(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs, int size) {                                          \
         FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);                                                    \
+        ARITH_ERROR_PROPOGATE(true, state, reverse, lhs, rhs);                                                                                       \
         if (!fpu_operation(state, lhs, rhs, size, &extF80M_##name_lower, reverse)) {                                                                 \
             return;                                                                                                                                  \
         }                                                                                                                                            \
@@ -278,23 +429,44 @@ COMMON_ARITHMETIC(sub, SUBR, true);
 COMMON_ARITHMETIC(div, DIVR, true);
 
 [[nodiscard]] bool FST_common(ThreadState* state, extFloat80_t* mem, int size) {
+    extFloat80_t f80 = x87_get_checked(state, state->ctx.fpu_top);
     if (size == 0) {
-        memcpy(mem, &state->ctx.st[state->ctx.fpu_top], sizeof(Float80));
+        memcpy(mem, &f80, sizeof(Float80));
         markRegFull(state, mem);
     } else if (size == 32) {
-        float32_t f32 = extF80M_to_f32((extFloat80_t*)&state->ctx.st[state->ctx.fpu_top]);
+        float32_t f32;
+        if (f80_is_nan(&f80)) {
+            if (f80_is_nan_signaling(&f80)) {
+                state->ctx.fpu_sw.set_ie(true);
+            }
+            f32 = f32_consts::QNAN;
+            f32.v |= (f80.signExp & (1 << 15)) << 16;
+            f32.v |= (f80.signif >> 40) & 0x3FFFFF;
+        } else {
+            f32 = extF80M_to_f32(&f80);
+        }
         bool write = safe_memcpy(mem, &f32, sizeof(u32));
         if (!write) {
             return false;
         }
     } else if (size == 64) {
-        float64_t f64 = extF80M_to_f64((extFloat80_t*)&state->ctx.st[state->ctx.fpu_top]);
+        float64_t f64;
+        if (f80_is_nan(&f80)) {
+            if (f80_is_nan_signaling(&f80)) {
+                state->ctx.fpu_sw.set_ie(true);
+            }
+            f64 = f64_consts::QNAN;
+            f64.v |= (uint64_t)(f80.signExp & (1 << 15)) << 48;
+            f64.v |= (f80.signif >> 11) & 0x7FFFFFFFFFFFFULL;
+        } else {
+            f64 = extF80M_to_f64(&f80);
+        }
         bool write = safe_memcpy(mem, &f64, sizeof(u64));
         if (!write) {
             return false;
         }
     } else if (size == 80) {
-        bool write = safe_memcpy(mem, &state->ctx.st[state->ctx.fpu_top], sizeof(Float80));
+        bool write = safe_memcpy(mem, &f80, sizeof(Float80));
         if (!write) {
             return false;
         }
@@ -311,24 +483,43 @@ void felix86_x87_FST(ThreadState* state, extFloat80_t* mem, int size) {
 
 [[nodiscard]] static bool FIST_common(ThreadState* state, extFloat80_t* mem, int size, u8 rounding_mode) {
     extFloat80_t* src = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
+    bool is_denormal = f80_is_unnormal(src);
+    if (is_denormal) {
+        state->ctx.fpu_sw.set_ie(true);
+    }
     if (size == 16) {
-        i32 num = extF80M_to_i32(src, rounding_mode, false);
-        if (num > INT16_MAX || num < INT16_MIN) {
-            num = INT16_MIN;
-            state->ctx.fpu_sw.full |= 1;
+        i32 num;
+        if (is_denormal) {
+            num = (1 << 15);
+        } else {
+            num = extF80M_to_i32(src, rounding_mode, false);
+            if (num > INT16_MAX || num < INT16_MIN) {
+                num = INT16_MIN;
+                state->ctx.fpu_sw.set_ie(true);
+            }
         }
         bool write = safe_memcpy(mem, &num, sizeof(u16));
         if (!write) {
             return false;
         }
     } else if (size == 32) {
-        i32 num = extF80M_to_i32(src, rounding_mode, false);
+        i32 num;
+        if (is_denormal) {
+            num = (1 << 31);
+        } else {
+            num = extF80M_to_i32(src, rounding_mode, false);
+        }
         bool write = safe_memcpy(mem, &num, sizeof(u32));
         if (!write) {
             return false;
         }
     } else if (size == 64) {
-        i64 num = extF80M_to_i64(src, rounding_mode, false);
+        i64 num;
+        if (is_denormal) {
+            num = (1ULL << 63);
+        } else {
+            num = extF80M_to_i64(src, rounding_mode, false);
+        }
         bool write = safe_memcpy(mem, &num, sizeof(u64));
         if (!write) {
             return false;
@@ -473,10 +664,10 @@ void felix86_x87_FTST(ThreadState* state) {
     state->ctx.fpu_sw.full |= c3 ? C3_BIT : 0;
 }
 
-static bool handle_infinity(extFloat80_t* reg) {
+static bool handle_infinity(extFloat80_t* reg, bool must_be_signed) {
     if ((reg->signExp & 0x7FFF) == 0x7FFF && reg->signif == 0x8000000000000000ULL) {
         softfloat_raiseFlags(softfloat_flag_invalid);
-        reg->signExp = 0x7FFF;
+        reg->signExp = 0x7FFF | (must_be_signed << 15);
         reg->signif = 0xC000000000000000ULL;
         return true;
     }
@@ -485,27 +676,31 @@ static bool handle_infinity(extFloat80_t* reg) {
 
 void felix86_x87_FSIN(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* reg = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
+    extFloat80_t* reg = x87_get_checked_ref(state, state->ctx.fpu_top);
     checkReg(state, reg);
     clearC2(state);
-    if (handle_infinity(reg))
+    if (handle_infinity(reg, true))
         return;
     float128_t f128;
+    state->ctx.fpu_ignore_flags_but_inexact = true;
     extF80M_to_f128M(reg, &f128);
     f128 = cephes_f128_sinl(f128);
+    state->ctx.fpu_ignore_flags_but_inexact = false;
     f128M_to_extF80M(&f128, reg);
 }
 
 void felix86_x87_FCOS(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* reg = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
+    extFloat80_t* reg = x87_get_checked_ref(state, state->ctx.fpu_top);
     checkReg(state, reg);
     clearC2(state);
-    if (handle_infinity(reg))
+    if (handle_infinity(reg, true))
         return;
     float128_t f128;
+    state->ctx.fpu_ignore_flags_but_inexact = true;
     extF80M_to_f128M(reg, &f128);
     f128 = cephes_f128_cosl(f128);
+    state->ctx.fpu_ignore_flags_but_inexact = false;
     f128M_to_extF80M(&f128, reg);
 }
 
@@ -514,7 +709,7 @@ void felix86_x87_FSINCOS(ThreadState* state) {
     extFloat80_t* reg = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
     checkReg(state, reg);
     clearC2(state);
-    if (handle_infinity(reg))
+    if (handle_infinity(reg, false))
         return;
     float128_t f128;
     extF80M_to_f128M(reg, &f128);
@@ -531,7 +726,7 @@ void felix86_x87_FPTAN(ThreadState* state) {
     extFloat80_t* reg = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
     checkReg(state, reg);
     clearC2(state);
-    if (handle_infinity(reg))
+    if (handle_infinity(reg, false))
         return;
     float128_t f128;
     extF80M_to_f128M(reg, &f128);
@@ -551,37 +746,45 @@ void felix86_x87_FSQRT(ThreadState* state) {
 
 void felix86_x87_FPATAN(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* lhs = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
-    extFloat80_t* rhs = (extFloat80_t*)&state->ctx.st[(state->ctx.fpu_top + 1) & 0b111];
-    checkReg(state, lhs);
+    extFloat80_t lhs = x87_get_checked(state, state->ctx.fpu_top);
+    extFloat80_t* rhs = x87_get_checked_ref(state, (state->ctx.fpu_top + 1) & 0b111);
+    checkRegIndex(state, state->ctx.fpu_top);
     checkReg(state, rhs);
     float128_t l, r, d;
-    extF80M_to_f128M(lhs, &l);
+    state->ctx.fpu_ignore_flags_but_inexact = true;
+    extF80M_to_f128M(&lhs, &l);
     extF80M_to_f128M(rhs, &r);
     d = cephes_f128_atan2l(r, l);
+    state->ctx.fpu_ignore_flags_but_inexact = false;
     f128M_to_extF80M(&d, rhs);
     pop(state);
 }
 
 void felix86_x87_F2XM1(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* lhs = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
+    extFloat80_t* lhs = x87_get_checked_ref(state, state->ctx.fpu_top);
     checkReg(state, lhs);
     float128_t f128;
-    float128_t one = {0x0000000000000000, 0x3FFF000000000000};
     extF80M_to_f128M(lhs, &f128);
-    f128 = f128_sub(cephes_f128_exp2l(f128), one);
+    float128_t pow = cephes_f128_exp2l(f128);
+    if (f128_biteq(pow, f128_consts::ONE)) {
+        // if exponent is one, then x is very small and it is better to use ln(2) * x.
+        float128_t ln2 = {0xFEFA39EF35793C76ULL, 0x3FFE62E42FEFA39EULL};
+        f128 = f128_mul(f128, ln2);
+    } else {
+        f128 = f128_sub(pow, f128_consts::ONE);
+    }
     f128M_to_extF80M(&f128, lhs);
 }
 
 void felix86_x87_FYL2X(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* lhs = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
-    extFloat80_t* rhs = (extFloat80_t*)&state->ctx.st[(state->ctx.fpu_top + 1) & 0b111];
-    checkReg(state, lhs);
+    extFloat80_t lhs = x87_get_checked(state, state->ctx.fpu_top);
+    extFloat80_t* rhs = x87_get_checked_ref(state, (state->ctx.fpu_top + 1) & 0b111);
+    checkRegIndex(state, state->ctx.fpu_top);
     checkReg(state, rhs);
     float128_t l, r, d;
-    extF80M_to_f128M(lhs, &l);
+    extF80M_to_f128M(&lhs, &l);
     extF80M_to_f128M(rhs, &r);
     d = f128_mul(r, cephes_f128_log2l(l));
     f128M_to_extF80M(&d, rhs);
@@ -590,15 +793,19 @@ void felix86_x87_FYL2X(ThreadState* state) {
 
 void felix86_x87_FYL2XP1(ThreadState* state) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
-    extFloat80_t* lhs = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
-    extFloat80_t* rhs = (extFloat80_t*)&state->ctx.st[(state->ctx.fpu_top + 1) & 0b111];
-    checkReg(state, lhs);
+    extFloat80_t lhs = x87_get_checked(state, state->ctx.fpu_top);
+    extFloat80_t* rhs = x87_get_checked_ref(state, (state->ctx.fpu_top + 1) & 0b111);
+    checkRegIndex(state, state->ctx.fpu_top);
     checkReg(state, rhs);
     float128_t l, r, d;
-    float128_t one = {0x0000000000000000, 0x3FFF000000000000};
-    extF80M_to_f128M(lhs, &l);
+    extF80M_to_f128M(&lhs, &l);
     extF80M_to_f128M(rhs, &r);
-    d = f128_mul(r, cephes_f128_log2l(f128_add(l, one)));
+    float128_t n = f128_add(l, f128_consts::ONE);
+    if (f128_biteq(n, f128_consts::ONE)) {
+        d = f128_mul(r, f128_mul(l, f128_consts::INV_LN2));
+    } else {
+        d = f128_mul(r, cephes_f128_log2l(n));
+    }
     f128M_to_extF80M(&d, rhs);
     pop(state);
 }
@@ -637,10 +844,14 @@ void felix86_x87_FCOM(ThreadState* state, extFloat80_t* rhs /* flipped */, extFl
         checkReg(state, rhs);
     }
     bool c0, c2, c3;
-    bool nan = isNaN80(lhs) || isNaN80(rhs);
+    bool inv = f80_is_invalid(lhs) || f80_is_invalid(rhs);
+    bool nan = f80_is_nan(lhs) || f80_is_nan(rhs);
+    bool unn = f80_is_unnormal(lhs) || f80_is_unnormal(rhs);
     bool eq = extF80M_eq(lhs, rhs);
     bool lt = extF80M_lt(lhs, rhs);
-    if (nan) {
+    if (nan | inv | unn) {
+        if (inv | unn)
+            state->ctx.fpu_sw.set_ie(true);
         c3 = 1;
         c2 = 1;
         c0 = 1;
@@ -703,7 +914,7 @@ void felix86_x87_FUCOMI(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs
     checkReg(state, lhs);
     checkReg(state, rhs);
     bool zf, pf, cf;
-    bool unordered = isNaN80(lhs) || isNaN80(rhs);
+    bool unordered = f80_is_nan(lhs) || f80_is_nan(rhs);
     bool eq = extF80M_eq(lhs, rhs);
     bool lt = extF80M_lt(lhs, rhs);
     if (unordered) {
@@ -772,7 +983,7 @@ void felix86_x87_FCOMIP(ThreadState* state, extFloat80_t* lhs, extFloat80_t* rhs
 
     checkReg(state, lhs);
     bool c0, c2, c3;
-    bool nan = isNaN80(lhs) || isNaN80(rhs);
+    bool nan = f80_is_nan(lhs) || f80_is_nan(rhs);
     bool eq = extF80M_eq(lhs, rhs);
     bool lt = extF80M_lt(lhs, rhs);
     if (nan) {
@@ -827,7 +1038,7 @@ void felix86_x87_FPREM(ThreadState* state) {
 
     if (st0_inf || st0_nan || st1_zero) {
         softfloat_raiseFlags(softfloat_flag_invalid);
-        st0->signExp = 0x7FFF;
+        st0->signExp = 0xFFFF;
         st0->signif = 0xC000000000000000ULL;
         return;
     }
@@ -873,7 +1084,7 @@ void felix86_x87_FSCALE(ThreadState* state) {
         bool st1_pos_inf = (st1->signExp & 0x7FFF) == 0x7FFF && (st1->signExp & 0x8000) == 0 && (st1->signif & 0x7FFFFFFFFFFFFFFFULL) == 0;
         if (st1_pos_inf) {
             softfloat_raiseFlags(softfloat_flag_invalid);
-            st0->signExp = 0x7FFF;
+            st0->signExp = 0xFFFF;
             st0->signif = 0xC000000000000000ULL;
         }
         return;
@@ -1044,20 +1255,26 @@ void felix86_x87_FBSTP(ThreadState* state, extFloat80_t* mem, int) {
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedFloatFallbackCount, 1);
     extFloat80_t buffer;
     extFloat80_t* st0 = (extFloat80_t*)&state->ctx.st[state->ctx.fpu_top];
-    extFloat80_t rounded;
-    extF80M_roundToInt(st0, softfloat_getRoundingMode(), false, &rounded);
-    bool sign = rounded.signExp & 0x8000;
-    rounded.signExp &= ~0x8000;
-    u8* result = (u8*)&buffer;
-    u64 value = extF80M_to_i64(&rounded, softfloat_getRoundingMode(), false);
-    for (int i = 0; i < 9; i++) {
-        u8 byte = value % 100;
-        u8 high = byte / 10;
-        u8 low = byte % 10;
-        result[i] = (high << 4) | low;
-        value /= 100;
+    if (f80_is_normal_or_subnormal(st0) && !f80_is_unnormal(st0)) {
+        extFloat80_t rounded;
+        extF80M_roundToInt(st0, softfloat_getRoundingMode(), false, &rounded);
+        bool sign = rounded.signExp & 0x8000;
+        rounded.signExp &= ~0x8000;
+        u8* result = (u8*)&buffer;
+        u64 value = extF80M_to_i64(&rounded, softfloat_getRoundingMode(), false);
+        for (int i = 0; i < 9; i++) {
+            u8 byte = value % 100;
+            u8 high = byte / 10;
+            u8 low = byte % 10;
+            result[i] = (high << 4) | low;
+            value /= 100;
+        }
+        result[9] = sign ? 0x80 : 0x00;
+    } else {
+        state->ctx.fpu_sw.set_ie(true);
+        buffer = f80_consts::INDEFINITE;
     }
-    result[9] = sign ? 0x80 : 0x00;
+
     bool copied = safe_memcpy(mem, &buffer, sizeof(extFloat80_t));
     if (!copied) {
         return;

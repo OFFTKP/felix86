@@ -1,4 +1,6 @@
 #include <array>
+#include <cfenv>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <sys/ioctl.h>
@@ -14,10 +16,13 @@
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
+#include "felix86/common/xsave.hpp"
 #include "felix86/hle/cpuid.hpp"
 #include "felix86/hle/ptrace.hpp"
 #include "felix86/v2/recompiler.hpp"
 #include "fmt/format.h"
+#include "softfloat.h"
+#include "softfloat_types.h"
 
 #ifdef __riscv
 #include <sys/cachectl.h>
@@ -1783,14 +1788,29 @@ extern "C" u8 softfloat_getRoundingMode() {
 
 extern "C" void softfloat_raiseFlags(u8 flags) {
     ThreadState* state = ThreadState::Get();
-    if (flags & ~1) {
-        WARN("Raising unhandled exceptions: %x", flags);
+
+    if (flags & softfloat_flag_inexact) {
+        state->ctx.fpu_sw.set_pe(true);
     }
-    switch (flags) {
-    case softfloat_flag_invalid: {
-        state->ctx.fpu_sw.full |= 1 << 0;
-        break;
+
+    if (state->ctx.fpu_ignore_flags_but_inexact) {
+        return;
     }
+
+    if (flags & softfloat_flag_underflow) {
+        state->ctx.fpu_sw.set_ue(true);
+    }
+
+    if (flags & softfloat_flag_overflow) {
+        state->ctx.fpu_sw.set_oe(true);
+    }
+
+    if (flags & softfloat_flag_infinite) {
+        WARN("Raising unhandled exceptions: infinite");
+    }
+
+    if (flags & softfloat_flag_invalid) {
+        state->ctx.fpu_sw.set_ie(true);
     }
 }
 

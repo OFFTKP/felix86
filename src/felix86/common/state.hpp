@@ -206,6 +206,7 @@ struct X87Sw {
     GETSET(ue, 4)
     GETSET(oe, 3)
     GETSET(de, 1)
+    GETSET(ie, 0)
 #undef GETSET
 };
 
@@ -241,6 +242,7 @@ struct UserContext {
     u64 ssbase{};
     u64 esbase{};
     u32 mxcsr{0x1F80}; // default value
+    bool fpu_ignore_flags_but_inexact{};
     u16 fpu_cw{0x37F};
     X87Sw fpu_sw{};
     u8 fpu_tw = 0;
