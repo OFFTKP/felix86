@@ -1464,7 +1464,7 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
 
     // Restore safepoint as there's no signals
     if (current_state->effective_deferred_signals == 0) {
-        current_state->DisarmSafepoint();
+        current_state->DisarmSafepoint(true);
     }
 
     // Safe to restore our mask now

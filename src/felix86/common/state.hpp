@@ -353,6 +353,7 @@ struct ThreadState {
     u64 local_qsbr_epoch = 0;
     bool offline = true;
     bool poked = false;
+    bool safepoint_armed = false;
 
     u64 GetEpoch() const {
         return __atomic_load_n(&local_qsbr_epoch, __ATOMIC_ACQUIRE);
@@ -375,6 +376,7 @@ struct ThreadState {
     }
 
     void ArmSafepoint() {
+        __atomic_store_n(&safepoint_armed, true, __ATOMIC_SEQ_CST);
         ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_NONE) == 0);
     }
 
@@ -383,7 +385,12 @@ struct ThreadState {
         ArmSafepoint();
     }
 
-    void DisarmSafepoint() {
+    void DisarmSafepoint(bool force = false) {
+        bool was_armed = __atomic_exchange_n(&safepoint_armed, false, __ATOMIC_SEQ_CST);
+        if (!was_armed && !force) {
+            return;
+        }
+
         ASSERT(mprotect(getDeferredFaultPage(), 4096, PROT_READ | PROT_WRITE) == 0);
         // We disarm safepoints when all signals are masked for the thread, so no new signals can enter while we protect
         // However, poked can still be set from other threads and then we could mark as RW and ruin our safepoint PROT_NONE for poking
