@@ -4,18 +4,20 @@
 #include "felix86/common/log.hpp"
 
 u64 get_xfeature_enabled_mask() {
-    u64 result = 0;
-    if (is_feature_enabled(x86_feature::MMX)) {
-        result |= 0b1; // x87/MMX
-        if (is_feature_enabled(x86_feature::SSE)) {
-            result |= 0b10; // SSE
-
-            if (is_feature_enabled(x86_feature::AVX)) {
-                result |= 0b100; // AVX
+    const static u64 mask = [] {
+        u64 result = 0;
+        if (is_feature_enabled(x86_feature::MMX)) {
+            result |= 0b1; // x87/MMX
+            if (is_feature_enabled(x86_feature::SSE)) {
+                result |= 0b10; // SSE
+                if (is_feature_enabled(x86_feature::AVX)) {
+                    result |= 0b100; // AVX
+                }
             }
         }
-    }
-    return result;
+        return result;
+    }();
+    return mask;
 }
 
 bool is_feature_enabled(x86_feature feature) {

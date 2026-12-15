@@ -273,7 +273,8 @@ void felix86_fxrstor(UserContext& ctx, void* address, bool restore_x87, bool res
 }
 
 bool felix86_xsave_contains_ymms() {
-    return is_feature_enabled(x86_feature::AVX) && is_feature_enabled(x86_feature::OSXSAVE);
+    const static bool contains_ymms = is_feature_enabled(x86_feature::AVX) && is_feature_enabled(x86_feature::OSXSAVE);
+    return contains_ymms;
 }
 
 void felix86_xsave(const UserContext& ctx, void* address, bool save_all, bool rex_w) {
