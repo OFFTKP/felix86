@@ -1455,6 +1455,7 @@ static bool handle_safepoint(ThreadState* current_state, siginfo_t* info, uconte
         BlockMetadata* metadata = get_block_metadata(current_state, pc);
         ASSERT(metadata);
         ripreg = get_actual_rip(current_state, *metadata, pc);
+        zext_dirty_upper_halves(current_state, *metadata, pc, context);
     }
 
     if (poked) {
