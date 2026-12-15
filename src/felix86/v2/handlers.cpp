@@ -4731,6 +4731,50 @@ FAST_HANDLE(TEST) {
     }
 }
 
+static void EmitLockIncDecSmall(Recompiler& rec, Assembler& as, biscuit::GPR address, biscuit::GPR dst, biscuit::GPR res, biscuit::GPR mask,
+                                biscuit::GPR shift, biscuit::GPR masked_address, x86_size_e size, bool inc) {
+    biscuit::Label loop, crossing, end;
+    as.ANDI(shift, address, 0b111);
+    as.ANDI(masked_address, address, ~0b111);
+    if (size == X86_SIZE_WORD) {
+        as.LI(mask, 0b111);
+        as.BEQ(shift, mask, &crossing);
+    }
+    as.SLLI(shift, shift, 3);
+    as.LI(mask, size == X86_SIZE_BYTE ? 0xFF : 0xFFFF);
+    as.SLL(mask, mask, shift);
+    as.Bind(&loop);
+    as.LR_D(Ordering::AQRL, dst, masked_address);
+    as.NEG(res, mask);
+    as.AND(res, res, mask);
+    if (inc) {
+        as.ADD(res, dst, res);
+    } else {
+        as.SUB(res, dst, res);
+    }
+    as.XOR(res, res, dst);
+    as.AND(res, res, mask);
+    as.XOR(res, res, dst);
+    as.SC_D(Ordering::AQRL, res, res, masked_address);
+    as.BNEZ(res, &loop);
+    as.SRL(dst, dst, shift);
+    if (size == X86_SIZE_WORD) {
+        as.J(&end);
+        as.Bind(&crossing);
+        as.LR_D(Ordering::AQRL, shift, masked_address);
+        as.LHU(dst, 0, address);
+        as.ADDI(res, dst, inc ? 1 : -1);
+        as.SC_D(Ordering::AQRL, shift, shift, masked_address);
+        as.BNEZ(shift, &crossing);
+        as.SH(res, 0, address);
+        as.ADDI(masked_address, Allocations::threadStatePointer(), offsetof(ThreadState, unaligned_atomics_counter));
+        as.LI(shift, 1);
+        as.AMOADD_D(Ordering::AQRL, x0, shift, masked_address);
+        as.Bind(&end);
+    }
+    rec.zext(dst, dst, size);
+}
+
 FAST_HANDLE(INC) {
     if (!g_config.single_step && !g_config.paranoid) {
         if (AttemptJccFusing(rec, rip, as, instruction, operands)) {
@@ -4772,9 +4816,8 @@ FAST_HANDLE(INC) {
     biscuit::GPR res = rec.scratch();
 
     bool needs_atomic = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && (instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK);
-    bool too_small_for_atomic = operands[0].size == 8 || operands[0].size == 16;
     bool writeback = true;
-    if (needs_atomic && !too_small_for_atomic) {
+    if (needs_atomic) {
         dst = rec.scratch();
         biscuit::GPR address = rec.lea(&operands[0]);
         biscuit::GPR mask = rec.scratch();
@@ -4824,6 +4867,9 @@ FAST_HANDLE(INC) {
         } else if (operands[0].size == 64) {
             as.AMOADD_D(Ordering::AQRL, dst, mask, address);
             rec.setLockHandled();
+        } else if (operands[0].size == 8 || operands[0].size == 16) {
+            EmitLockIncDecSmall(rec, as, address, dst, res, mask, shift, masked_address, size, true);
+            rec.setLockHandled();
         } else {
             UNREACHABLE();
         }
@@ -4833,10 +4879,6 @@ FAST_HANDLE(INC) {
         rec.popScratch();
         rec.popScratch();
     } else {
-        if (needs_atomic) {
-            WARN("Atomic INC with 8 or 16 bit operands encountered");
-        }
-
         dst = rec.getGPR(&operands[0]);
         as.ADDI(res, dst, 1);
     }
@@ -4910,9 +4952,8 @@ FAST_HANDLE(DEC) {
     biscuit::GPR res = rec.scratch();
 
     bool needs_atomic = operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY && (instruction.attributes & ZYDIS_ATTRIB_HAS_LOCK);
-    bool too_small_for_atomic = operands[0].size == 8 || operands[0].size == 16;
     bool writeback = true;
-    if (needs_atomic && !too_small_for_atomic) {
+    if (needs_atomic) {
         dst = rec.scratch();
         biscuit::GPR address = rec.lea(&operands[0]);
         biscuit::GPR mask = rec.scratch();
@@ -4962,6 +5003,9 @@ FAST_HANDLE(DEC) {
         } else if (operands[0].size == 64) {
             as.AMOADD_D(Ordering::AQRL, dst, mask, address);
             rec.setLockHandled();
+        } else if (operands[0].size == 8 || operands[0].size == 16) {
+            EmitLockIncDecSmall(rec, as, address, dst, res, mask, shift, masked_address, size, false);
+            rec.setLockHandled();
         } else {
             UNREACHABLE();
         }
@@ -4971,10 +5015,6 @@ FAST_HANDLE(DEC) {
         rec.popScratch();
         rec.popScratch();
     } else {
-        if (needs_atomic) {
-            WARN("Atomic DEC with 8 or 16 bit operands encountered");
-        }
-
         dst = rec.getGPR(&operands[0]);
         as.ADDI(res, dst, -1);
     }
