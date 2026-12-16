@@ -18,6 +18,7 @@
 #include "felix86/common/x86_ref.hpp"
 #include "felix86/hle/seccomp.hpp"
 #include "felix86/hle/thunks.hpp"
+#include "felix86/hle/vdso.hpp"
 #include "felix86/v2/common_emit.hpp"
 #include "felix86/v2/handlers.hpp"
 #include "felix86/v2/recompiler.hpp"
@@ -15465,21 +15466,33 @@ static void callThunkTrampoline(Recompiler& rec, Assembler& as, u64 rip_after, v
 // ----------------------------------------------------------------------------------------------------
 // <!> <!> See src/felix86/hle/guest_libs/README.md for more info on these functions <!> <!>
 FAST_HANDLE(INVLPG) {
-    if (g_config.thunks_path.empty()) {
-        ERROR("INVLPG while thunking path not set?");
-    }
-
     enum {
         INVLPG_GENERATE_TRAMPOLINE = ZYDIS_REGISTER_RAX,
         INVLPG_THUNK_CONSTRUCTOR = ZYDIS_REGISTER_RBX,
         INVLPG_GENERATE_TRAMPOLINE_PTR = ZYDIS_REGISTER_RCX,
         INVLPG_GUEST_CODE_FINISHED = ZYDIS_REGISTER_RDX,
+        INVLPG_VDSO = ZYDIS_REGISTER_RSI,
     };
 
-    ASSERT_MSG(instruction.length == 3, "Hit INVLPG instruction but it's not 3 bytes?");
     ASSERT(operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY);
 
+    if ((int)operands[0].mem.base != INVLPG_VDSO) {
+        if (g_config.thunks_path.empty()) {
+            ERROR("INVLPG while thunking path not set?");
+        }
+
+        ASSERT_MSG(instruction.length == 3, "Hit INVLPG instruction but it's not 3 bytes?");
+    }
+
     switch (operands[0].mem.base) {
+    case INVLPG_VDSO: {
+        rec.writebackState();
+        as.MV(a0, Allocations::threadStatePointer());
+        as.LI(a1, operands[0].mem.disp.value);
+        CommonEmit::call(as, (u64)VDSO::dispatch, true);
+        rec.restoreState();
+        break;
+    }
     case INVLPG_GENERATE_TRAMPOLINE: {
         const char* name = (const char*)(rip + instruction.length);
         size_t name_size = strlen(name);

@@ -19,36 +19,31 @@ global getrandom:function
 align 16
 __vdso_gettimeofday:
 gettimeofday:
-mov rax, 96
-syscall
+invlpg [rsi + 1]
 ret
 
 align 16
 __vdso_time:
 time:
-mov rax, 201
-syscall
+invlpg [rsi + 4]
 ret
 
 align 16
 __vdso_clock_gettime:
 clock_gettime:
-mov rax, 228
-syscall
+invlpg [rsi + 0]
 ret
 
 align 16
 __vdso_clock_getres:
 clock_getres:
-mov rax, 229
-syscall
+invlpg [rsi + 2]
 ret
 
 align 16
 __vdso_getcpu:
 getcpu:
-mov rax, 309
-syscall
+invlpg [rsi + 3]
 ret
 
 align 16
