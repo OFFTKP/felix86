@@ -12699,7 +12699,82 @@ FAST_HANDLE(CLFLUSH) {
     }
 }
 
+static void SHXD(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool left) {
+    u8 operand_size = instruction.operand_width;
+    u8 mask = operand_size == 64 ? 63 : 31;
+    u8 count = operands[2].imm.value.u & mask;
+    if (count == 0) {
+        rec.setGPR(&operands[0], rec.getGPR(&operands[0]));
+        return;
+    }
+
+    bool raw_dst = operand_size == 32 || (operand_size == 16 && left && count <= 16);
+    bool raw_src = operand_size == 32 || (operand_size == 16 && !left && count <= 16);
+    bool dst_is_reg = operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER;
+    biscuit::GPR dst = raw_dst && dst_is_reg ? rec.getGPR(&operands[0], X86_SIZE_QWORD) : rec.getGPR(&operands[0]);
+    biscuit::GPR src = raw_src ? rec.getGPR(&operands[1], X86_SIZE_QWORD) : rec.getGPR(&operands[1]);
+    biscuit::GPR result = rec.scratch();
+    biscuit::GPR temp = rec.scratch();
+    u8 inverse = (operand_size - count) & mask;
+
+    if (operand_size == 64) {
+        if (left) {
+            as.SLLI(result, dst, count);
+            as.SRLI(temp, src, inverse);
+        } else {
+            as.SRLI(result, dst, count);
+            as.SLLI(temp, src, inverse);
+        }
+    } else if (operand_size == 32 || operand_size == 16) {
+        if (left) {
+            as.SLLIW(result, dst, count);
+            as.SRLIW(temp, src, inverse);
+        } else {
+            as.SRLIW(result, dst, count);
+            as.SLLIW(temp, src, inverse);
+        }
+    } else {
+        UNREACHABLE();
+    }
+    as.OR(result, result, temp);
+    rec.popScratch();
+
+    if (rec.shouldEmitFlag(rip, X86_REF_CF)) {
+        biscuit::GPR cf = rec.flag(X86_REF_CF);
+        as.BEXTI(cf, dst, left ? ((operand_size - count) & 63) : count - 1);
+    }
+
+    if (rec.shouldEmitFlag(rip, X86_REF_OF)) {
+        biscuit::GPR of = rec.flag(X86_REF_OF);
+        as.XOR(of, result, dst);
+        as.BEXTI(of, of, operand_size - 1);
+    }
+
+    if (rec.shouldEmitFlag(rip, X86_REF_ZF)) {
+        if (operand_size == 32) {
+            as.SEQZ(rec.flag(X86_REF_ZF), result);
+        } else {
+            rec.updateZero(result, rec.zydisToSize(operand_size));
+        }
+    }
+
+    if (rec.shouldEmitFlag(rip, X86_REF_SF)) {
+        rec.updateSign(result, rec.zydisToSize(operand_size));
+    }
+
+    if (rec.shouldEmitFlag(rip, X86_REF_PF)) {
+        rec.updateParity(result);
+    }
+
+    rec.setGPR(&operands[0], result);
+}
+
 FAST_HANDLE(SHLD) {
+    if (operands[2].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+        SHXD(rec, rip, as, instruction, operands, true);
+        return;
+    }
+
     u8 operand_size = instruction.operand_width;
     u8 mask = operand_size == 64 ? 63 : 31;
     biscuit::GPR dst = rec.getGPR(&operands[0]);
@@ -12761,6 +12836,11 @@ FAST_HANDLE(SHLD) {
 }
 
 FAST_HANDLE(SHRD) {
+    if (operands[2].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+        SHXD(rec, rip, as, instruction, operands, false);
+        return;
+    }
+
     u8 operand_size = instruction.operand_width;
     u8 mask = operand_size == 64 ? 63 : 31;
     biscuit::GPR dst = rec.getGPR(&operands[0]);

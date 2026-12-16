@@ -6057,57 +6057,36 @@
         "disassembly": "popcnt rax, [rdi]"
     },
     "660fa4da05": {
-        "instruction_count": 15,
+        "instruction_count": 8,
         "expected_asm": [
-            "ZEXT.H          ra, rdx",
-            "ZEXT.H          t1, rbx",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
-            "SUB             t4, t4, t2",
-            "SLLW            t3, ra, t2",
-            "SRLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "ZEXT.H          t5, t3",
-            "LUI             t6, 0xffff0(1048560)",
-            "AND             rdx, rdx, t6",
-            "OR              rdx, rdx, t5"
+            "ZEXT.H          ra, rbx",
+            "SLLIW           t1, rdx, 0x5(5)",
+            "SRLIW           t2, ra, 0xb(11)",
+            "OR              t1, t1, t2",
+            "ZEXT.H          t2, t1",
+            "LUI             t3, 0xffff0(1048560)",
+            "AND             rdx, rdx, t3",
+            "OR              rdx, rdx, t2"
         ],
         "disassembly": "shld dx, bx, 0x05"
     },
     "0fa4da05": {
-        "instruction_count": 12,
+        "instruction_count": 4,
         "expected_asm": [
-            "ADD.UW          ra, rdx, zero",
-            "ADD.UW          t1, rbx, zero",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
-            "SUB             t4, t4, t2",
-            "SLLW            t3, ra, t2",
-            "SRLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "ADD.UW          rdx, t3, zero"
+            "SLLIW           ra, rdx, 0x5(5)",
+            "SRLIW           t1, rbx, 0x1b(27)",
+            "OR              ra, ra, t1",
+            "ADD.UW          rdx, ra, zero"
         ],
         "disassembly": "shld edx, ebx, 0x05"
     },
     "480fa4da05": {
-        "instruction_count": 10,
+        "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x5(5)",
-            "ANDI            ra, ra, 0x3f(63)",
-            "ADDI            t1, rdx, 0x0(0)",
-            "BEQ             ra, zero, 0x18(24)",
-            "ADDIW           t2, zero, 0x40(64)",
-            "SUB             t2, t2, ra",
-            "SLL             t1, rdx, ra",
-            "SRL             t3, rbx, t2",
-            "OR              t1, t1, t3",
-            "ADDI            rdx, t1, 0x0(0)"
+            "SLLI            ra, rdx, 0x5(5)",
+            "SRLI            t1, rbx, 0x3b(59)",
+            "OR              ra, ra, t1",
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "shld rdx, rbx, 0x05"
     },
@@ -6167,55 +6146,36 @@
         "disassembly": "shld rdx, rbx, cl"
     },
     "660fa41705": {
-        "instruction_count": 12,
+        "instruction_count": 6,
         "expected_asm": [
             "LHU             ra, rdi, 0x0(0)",
             "ZEXT.H          t1, rdx",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
-            "SUB             t4, t4, t2",
-            "SLLW            t3, ra, t2",
-            "SRLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "SH              t3, rdi, 0x0(0)"
+            "SLLIW           t2, ra, 0x5(5)",
+            "SRLIW           t3, t1, 0xb(11)",
+            "OR              t2, t2, t3",
+            "SH              t2, rdi, 0x0(0)"
         ],
         "disassembly": "shld [rdi], dx, 0x05"
     },
     "0fa41705": {
-        "instruction_count": 12,
+        "instruction_count": 5,
         "expected_asm": [
             "LWU             ra, rdi, 0x0(0)",
-            "ADD.UW          t1, rdx, zero",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
-            "SUB             t4, t4, t2",
-            "SLLW            t3, ra, t2",
-            "SRLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "SW              t3, rdi, 0x0(0)"
+            "SLLIW           t1, ra, 0x5(5)",
+            "SRLIW           t2, rdx, 0x1b(27)",
+            "OR              t1, t1, t2",
+            "SW              t1, rdi, 0x0(0)"
         ],
         "disassembly": "shld [rdi], edx, 0x05"
     },
     "480fa41705": {
-        "instruction_count": 11,
+        "instruction_count": 5,
         "expected_asm": [
             "LD              ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x5(5)",
-            "ANDI            t1, t1, 0x3f(63)",
-            "ADDI            t2, ra, 0x0(0)",
-            "BEQ             t1, zero, 0x18(24)",
-            "ADDIW           t3, zero, 0x40(64)",
-            "SUB             t3, t3, t1",
-            "SLL             t2, ra, t1",
-            "SRL             t4, rdx, t3",
-            "OR              t2, t2, t4",
-            "SD              t2, rdi, 0x0(0)"
+            "SLLI            t1, ra, 0x5(5)",
+            "SRLI            t2, rdx, 0x3b(59)",
+            "OR              t1, t1, t2",
+            "SD              t1, rdi, 0x0(0)"
         ],
         "disassembly": "shld [rdi], rdx, 0x05"
     },
@@ -6273,57 +6233,36 @@
         "disassembly": "shld [rdi], rdx, cl"
     },
     "660facda05": {
-        "instruction_count": 15,
+        "instruction_count": 8,
         "expected_asm": [
             "ZEXT.H          ra, rdx",
-            "ZEXT.H          t1, rbx",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
-            "SUB             t4, t4, t2",
-            "SRLW            t3, ra, t2",
-            "SLLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "ZEXT.H          t5, t3",
-            "LUI             t6, 0xffff0(1048560)",
-            "AND             rdx, rdx, t6",
-            "OR              rdx, rdx, t5"
+            "SRLIW           t1, ra, 0x5(5)",
+            "SLLIW           t2, rbx, 0xb(11)",
+            "OR              t1, t1, t2",
+            "ZEXT.H          t2, t1",
+            "LUI             t3, 0xffff0(1048560)",
+            "AND             rdx, rdx, t3",
+            "OR              rdx, rdx, t2"
         ],
         "disassembly": "shrd dx, bx, 0x05"
     },
     "0facda05": {
-        "instruction_count": 12,
+        "instruction_count": 4,
         "expected_asm": [
-            "ADD.UW          ra, rdx, zero",
-            "ADD.UW          t1, rbx, zero",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
-            "SUB             t4, t4, t2",
-            "SRLW            t3, ra, t2",
-            "SLLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "ADD.UW          rdx, t3, zero"
+            "SRLIW           ra, rdx, 0x5(5)",
+            "SLLIW           t1, rbx, 0x1b(27)",
+            "OR              ra, ra, t1",
+            "ADD.UW          rdx, ra, zero"
         ],
         "disassembly": "shrd edx, ebx, 0x05"
     },
     "480facda05": {
-        "instruction_count": 10,
+        "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x5(5)",
-            "ANDI            ra, ra, 0x3f(63)",
-            "ADDI            t1, rdx, 0x0(0)",
-            "BEQ             ra, zero, 0x18(24)",
-            "ADDIW           t2, zero, 0x40(64)",
-            "SUB             t2, t2, ra",
-            "SRL             t1, rdx, ra",
-            "SLL             t3, rbx, t2",
-            "OR              t1, t1, t3",
-            "ADDI            rdx, t1, 0x0(0)"
+            "SRLI            ra, rdx, 0x5(5)",
+            "SLLI            t1, rbx, 0x3b(59)",
+            "OR              ra, ra, t1",
+            "ADDI            rdx, ra, 0x0(0)"
         ],
         "disassembly": "shrd rdx, rbx, 0x05"
     },
@@ -6383,55 +6322,35 @@
         "disassembly": "shrd rdx, rbx, cl"
     },
     "660fac1705": {
-        "instruction_count": 12,
+        "instruction_count": 5,
         "expected_asm": [
             "LHU             ra, rdi, 0x0(0)",
-            "ZEXT.H          t1, rdx",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
-            "SUB             t4, t4, t2",
-            "SRLW            t3, ra, t2",
-            "SLLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "SH              t3, rdi, 0x0(0)"
+            "SRLIW           t1, ra, 0x5(5)",
+            "SLLIW           t2, rdx, 0xb(11)",
+            "OR              t1, t1, t2",
+            "SH              t1, rdi, 0x0(0)"
         ],
         "disassembly": "shrd [rdi], dx, 0x05"
     },
     "0fac1705": {
-        "instruction_count": 12,
+        "instruction_count": 5,
         "expected_asm": [
             "LWU             ra, rdi, 0x0(0)",
-            "ADD.UW          t1, rdx, zero",
-            "ADDIW           t2, zero, 0x5(5)",
-            "ANDI            t2, t2, 0x1f(31)",
-            "ADDI            t3, ra, 0x0(0)",
-            "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
-            "SUB             t4, t4, t2",
-            "SRLW            t3, ra, t2",
-            "SLLW            t5, t1, t4",
-            "OR              t3, t3, t5",
-            "SW              t3, rdi, 0x0(0)"
+            "SRLIW           t1, ra, 0x5(5)",
+            "SLLIW           t2, rdx, 0x1b(27)",
+            "OR              t1, t1, t2",
+            "SW              t1, rdi, 0x0(0)"
         ],
         "disassembly": "shrd [rdi], edx, 0x05"
     },
     "480fac1705": {
-        "instruction_count": 11,
+        "instruction_count": 5,
         "expected_asm": [
             "LD              ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x5(5)",
-            "ANDI            t1, t1, 0x3f(63)",
-            "ADDI            t2, ra, 0x0(0)",
-            "BEQ             t1, zero, 0x18(24)",
-            "ADDIW           t3, zero, 0x40(64)",
-            "SUB             t3, t3, t1",
-            "SRL             t2, ra, t1",
-            "SLL             t4, rdx, t3",
-            "OR              t2, t2, t4",
-            "SD              t2, rdi, 0x0(0)"
+            "SRLI            t1, ra, 0x5(5)",
+            "SLLI            t2, rdx, 0x3b(59)",
+            "OR              t1, t1, t2",
+            "SD              t1, rdi, 0x0(0)"
         ],
         "disassembly": "shrd [rdi], rdx, 0x05"
     },
