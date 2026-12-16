@@ -802,7 +802,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_read: {
-        result = SYSCALL(read, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(read, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_getdents64: {
