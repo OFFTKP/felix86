@@ -1935,6 +1935,7 @@ static void signal_handler(int sig, siginfo_t* info, void* ctx) {
                 ERROR("Synchronous signal %s with code %d but not in JIT code during RIP=%lx, PC=%lx, RA=%lx, address_cache entry: [%lx, %lx]",
                       sigdescr_np(sig), info->si_code, state->ctx.rip, pc, get_regs(ctx)[1], entry.guest.raw, entry.host);
             } else {
+                state->force_defer_mask = ((ucontext_t*)ctx)->uc_sigmask.__val[0];
                 defer_signal(state, sig, info, ctx);
                 siglongjmp(state->force_defer_buffer, sig);
                 UNREACHABLE();

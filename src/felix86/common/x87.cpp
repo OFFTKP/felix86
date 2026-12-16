@@ -1,3 +1,5 @@
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "felix86/common/state.hpp"
 extern "C" {
 #include "softfloat.h"
@@ -94,7 +96,7 @@ static void pop(ThreadState* state) {
 [[nodiscard]] static bool safe_memcpy(void* dst, void* src, size_t size) {
     ThreadState* state = ThreadState::Get();
     state->force_defer_synchronous = true;
-    int ret = sigsetjmp(state->force_defer_buffer, 1);
+    int ret = sigsetjmp(state->force_defer_buffer, 0);
     if (ret == 0) {
         state->in_rmw_function = true;
         memcpy(dst, src, size);
@@ -105,6 +107,7 @@ static void pop(ThreadState* state) {
     } else {
         // A signal happened during the memcpy and it was deferred, return false to return out of the function
         WARN("Signal %d happened during x87 function", ret);
+        ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &state->force_defer_mask, nullptr, sizeof(u64)) == 0);
         state->in_rmw_function = false;
         state->force_defer_synchronous = false;
         return false;
