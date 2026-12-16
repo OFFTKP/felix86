@@ -336,6 +336,7 @@ struct ThreadState {
 
     bool force_defer_synchronous = false;
     sigjmp_buf force_defer_buffer{};
+    u64 force_defer_mask = 0;
     bool in_scan_ahead = false;
     u64 scan_ahead_address = 0;
     sigjmp_buf scan_ahead_buffer{};
