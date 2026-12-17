@@ -16,7 +16,7 @@
 }
 
 [[nodiscard]] constexpr bool IsValidJTypeImm(ptrdiff_t value) {
-    return value >= -0x80000 && value <= 0x7FFFF;
+    return value >= -0x100000 && value <= 0xFFFFF;
 }
 
 [[nodiscard]] constexpr bool IsValid2GBImm(i64 value) {
