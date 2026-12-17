@@ -2370,9 +2370,14 @@ bool Recompiler::setVectorState(SEW sew, int vlen, LMUL grouping) {
     if (vlen <= 31) {
         as.VSETIVLI(x0, vlen, sew, grouping, VTA::No, VMA::No);
     } else {
+        bool fractional = (u32)grouping & 0b100;
         biscuit::GPR vl = scratch();
-        as.LI(vl, vlen);
-        as.VSETVLI(x0, vl, sew, grouping);
+        if (!fractional && vlen == (Extensions::VLEN >> (3 + (int)sew)) << (int)grouping) {
+            as.VSETVLI(vl, x0, sew, grouping);
+        } else {
+            as.LI(vl, vlen);
+            as.VSETVLI(x0, vl, sew, grouping);
+        }
         popScratch();
     }
     return true;
