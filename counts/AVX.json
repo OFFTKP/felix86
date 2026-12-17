@@ -6818,7 +6818,7 @@
     "c4e3590fdd05": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VSLIDEUP.VI     v2, xmm5, 0xb(11), none",
             "VSLIDEUP.VI     v2, xmm4, 0x1b(27), none",
@@ -6829,7 +6829,7 @@
     "c4e3590fdd15": {
         "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VSLIDEUP.VI     v2, xmm4, 0x10(16), none",
             "VSLIDEDOWN.VI   xmm3, v2, 0x15(21), none"
@@ -6842,7 +6842,7 @@
             "ADDIW           ra, zero, 0xfffff800(-2048)",
             "VSETIVLI        zero, 2, e16, m1, tu, mu",
             "VMV.V.X         vmask, ra",
-            "ADDIW           t1, zero, 0x20(32)",
+            "BSETI           t1, zero, 0x5(5)",
             "VSETVLI         zero, t1, e8, m1, tu, mu",
             "VSLIDEDOWN.VI   xmm3, xmm5, 0x5(5), none",
             "VSLIDEUP.VI     xmm3, xmm4, 0xb(11), v0.t"
@@ -6855,7 +6855,7 @@
             "ADDIW           ra, zero, 0x7ff(2047)",
             "VSETIVLI        zero, 2, e16, m1, tu, mu",
             "VMV.V.X         vmask, ra",
-            "ADDIW           t1, zero, 0x20(32)",
+            "BSETI           t1, zero, 0x5(5)",
             "VSETVLI         zero, t1, e8, m1, tu, mu",
             "VMV.V.I         xmm3, 0x0(0)",
             "VSLIDEDOWN.VI   xmm3, xmm4, 0x5(5), v0.t"
@@ -6868,7 +6868,7 @@
             "ADDIW           ra, zero, 0xfffff800(-2048)",
             "VSETIVLI        zero, 2, e16, m1, tu, mu",
             "VMV.V.X         vmask, ra",
-            "ADDIW           t1, zero, 0x20(32)",
+            "BSETI           t1, zero, 0x5(5)",
             "VSETVLI         zero, t1, e8, m1, tu, mu",
             "VSLIDEDOWN.VI   v2, xmm5, 0x5(5), none",
             "VSLIDEUP.VI     v2, xmm3, 0xb(11), v0.t",
