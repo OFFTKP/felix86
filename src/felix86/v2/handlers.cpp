@@ -5847,120 +5847,120 @@ FAST_HANDLE(MUL) {
     }
 }
 
-static void PUNPCKH(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, u8 vlen) {
-    // Like PUNPCKL but we add a number to iota to pick the high elements
-    bool is_mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
-    int num = 0;
-    int size = 0;
-    biscuit::GPR shift = rec.scratch();
-    switch (sew) {
-    case SEW::E8: {
-        num = 8;
-        size = 8;
-        break;
-    }
-    case SEW::E16: {
-        num = 4;
-        size = 16;
-        break;
-    }
-    case SEW::E32: {
-        as.LI(shift, 32);
-        num = 2;
-        break;
-    }
-    default: {
-        UNREACHABLE();
-        break;
-    }
-    }
-
-    if (is_mmx) {
-        num /= 2;
-    }
-
-    // Pick even scratch registers for the widening add (can't use MF2, ruins 128 VLEN)
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec dst_down = rec.scratchVec();
-    biscuit::Vec src_down = rec.scratchVec();
-
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    rec.setVectorState(sew, vlen);
-    as.VSLIDEDOWN(dst_down, dst, num);
-    as.VSLIDEDOWN(src_down, src, num);
-    as.VWADDU(temp1, dst_down, x0);
-    as.VWADDU(temp2, src_down, x0);
-
-    rec.setVectorState(SEW::E64, 2);
-    if (sew == SEW::E32) {
-        as.VSLL(temp2, temp2, shift);
+static void INTERLEAVE(Recompiler& rec, Assembler& as, biscuit::Vec dst, biscuit::Vec low, biscuit::Vec high, int bits) {
+    if (Extensions::Zvbb) {
+        if (bits < 32) {
+            as.VWSLL(dst, high, bits);
+        } else {
+            biscuit::GPR shift = rec.scratch();
+            as.LI(shift, bits);
+            as.VWSLL(dst, high, shift);
+        }
+        as.VWADDUW(dst, dst, low);
     } else {
-        as.VSLL(temp2, temp2, size);
+        biscuit::GPR ones = rec.scratch();
+        as.LI(ones, -1);
+        as.VWADDU(dst, low, high);
+        as.VWMACCU(dst, ones, high);
     }
-    as.VOR(dst, temp1, temp2);
+}
 
-    rec.setVec(&operands[0], dst);
+static void PUNPCK(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, bool high) {
+    bool vex = HAS_VEX;
+    bool ymm = vex && instruction.raw.vex.L;
+    bool mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
+    bool split = !vex && !mmx && Extensions::VLEN == 128;
+    int bits = 8 << (u32)sew;
+    int elems = (mmx ? 64 : 128) / bits;
+    int half = elems / 2;
+    SEW wide = (SEW)((u32)sew + 1);
+    biscuit::Vec temp = rec.scratchVecM2();
+    biscuit::Vec next = biscuit::Vec(temp.Index() + 1);
+    biscuit::Vec src1 = rec.getVec(&operands[vex ? 1 : 0]);
+    biscuit::Vec src2 = rec.getVec(&operands[vex ? 2 : 1]);
+
+    if (!vex && !high && Extensions::Zvbb) {
+        biscuit::Vec temp2 = rec.scratchVecM2();
+        rec.setVectorState(sew, elems);
+        as.VWADDU(temp, src1, x0);
+        if (bits < 32) {
+            as.VWSLL(temp2, src2, bits);
+        } else {
+            biscuit::GPR shift = rec.scratch();
+            as.LI(shift, bits);
+            as.VWSLL(temp2, src2, shift);
+        }
+        as.VOR(src1, temp, temp2);
+        rec.setVec(&operands[0], src1);
+    } else if (split) {
+        rec.setVectorState(sew, elems);
+        INTERLEAVE(rec, as, temp, src1, src2, bits);
+        rec.setVec(&operands[0], high ? next : temp);
+    } else if (!vex) {
+        rec.setVectorState(sew, elems, LMUL::MF2);
+        INTERLEAVE(rec, as, temp, src1, src2, bits);
+        if (high) {
+            rec.setVectorState(wide, half);
+            as.VSLIDEDOWN(src1, temp, half);
+        } else {
+            as.VMV(src1, temp);
+        }
+        rec.setVec(&operands[0], src1);
+    } else if (ymm) {
+        biscuit::Vec result = temp;
+        rec.setVectorState(sew, 2 * elems);
+        INTERLEAVE(rec, as, temp, src1, src2, bits);
+        if (Extensions::VLEN > 256) {
+            biscuit::GPR mask = rec.scratch();
+            rec.setVectorState(wide, elems);
+            as.LI(mask, -(1ll << half));
+            as.VMV_SX(v0, mask);
+            rec.v0Modified();
+            if (high) {
+                as.VSLIDEDOWN(next, temp, half);
+                as.VSLIDEDOWN(next, temp, elems, VecMask::Yes);
+                result = next;
+            } else {
+                as.VSLIDEDOWN(temp, temp, half, VecMask::Yes);
+            }
+        } else if (high) {
+            rec.setVectorState(wide, half);
+            as.VSLIDEDOWN(next, temp, half);
+            result = next;
+        } else {
+            rec.setVectorState(wide, elems);
+            as.VSLIDEUP(temp, next, half);
+        }
+        rec.setVec(&operands[0], result);
+    } else {
+        biscuit::Vec result = temp;
+        rec.setVectorState(sew, high ? elems : half, LMUL::MF2);
+        INTERLEAVE(rec, as, temp, src1, src2, bits);
+        if (high) {
+            if (Extensions::VLEN == 256) {
+                result = rec.getVec(&operands[0]);
+                rec.setVectorState(wide, elems);
+                as.VSLIDEDOWN(result, temp, half);
+            } else {
+                rec.setVectorState(wide, half);
+                as.VSLIDEDOWN(next, temp, half);
+                result = next;
+            }
+        }
+        rec.setVec(&operands[0], result);
+    }
 }
 
 FAST_HANDLE(PUNPCKLBW) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    rec.setVectorState(SEW::E8, 16);
-    as.VWADDU(temp1, dst, x0);
-    if (Extensions::Zvbb) {
-        as.VWSLL(temp3, src, 8);
-    } else {
-        as.VWADDU(temp2, src, x0);
-        as.VSLIDE1UP(temp3, temp2, x0);
-    }
-    as.VOR(dst, temp1, temp3);
-
-    rec.setVec(&operands[0], dst);
+    PUNPCK(rec, as, instruction, operands, SEW::E8, false);
 }
 
 FAST_HANDLE(PUNPCKLWD) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    rec.setVectorState(SEW::E16, 8);
-    as.VWADDU(temp1, dst, x0);
-    if (Extensions::Zvbb) {
-        as.VWSLL(temp3, src, 16);
-    } else {
-        as.VWADDU(temp2, src, x0);
-        as.VSLIDE1UP(temp3, temp2, x0);
-    }
-    as.VOR(dst, temp1, temp3);
-
-    rec.setVec(&operands[0], dst);
+    PUNPCK(rec, as, instruction, operands, SEW::E16, false);
 }
 
 FAST_HANDLE(PUNPCKLDQ) {
-    biscuit::GPR shift = rec.scratch();
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    as.LI(shift, 32);
-    rec.setVectorState(SEW::E32, 4);
-    as.VWADDU(temp1, dst, x0);
-    as.VWADDU(temp2, src, x0);
-    as.VSLIDE1UP(temp3, temp2, x0);
-    as.VOR(dst, temp1, temp3);
-
-    rec.setVec(&operands[0], dst);
+    PUNPCK(rec, as, instruction, operands, SEW::E32, false);
 }
 
 FAST_HANDLE(PUNPCKLQDQ) {
@@ -5979,15 +5979,15 @@ FAST_HANDLE(PUNPCKLQDQ) {
 }
 
 FAST_HANDLE(PUNPCKHBW) {
-    PUNPCKH(rec, as, instruction, operands, SEW::E8, 16);
+    PUNPCK(rec, as, instruction, operands, SEW::E8, true);
 }
 
 FAST_HANDLE(PUNPCKHWD) {
-    PUNPCKH(rec, as, instruction, operands, SEW::E16, 8);
+    PUNPCK(rec, as, instruction, operands, SEW::E16, true);
 }
 
 FAST_HANDLE(PUNPCKHDQ) {
-    PUNPCKH(rec, as, instruction, operands, SEW::E32, 4);
+    PUNPCK(rec, as, instruction, operands, SEW::E32, true);
 }
 
 FAST_HANDLE(PUNPCKHQDQ) {
@@ -18390,154 +18390,67 @@ FAST_HANDLE(VPMOVMSKB) {
 }
 
 FAST_HANDLE(VPUNPCKLBW) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b0101);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E8, 32);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E8, false);
 }
 
 FAST_HANDLE(VPUNPCKLWD) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b0101);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E16, 16);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E16, false);
 }
 
 FAST_HANDLE(VPUNPCKLDQ) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b0101);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E32, 8);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E32, false);
 }
 
 FAST_HANDLE(VPUNPCKLQDQ) {
-    biscuit::Vec temp1 = rec.scratchVec();
-    biscuit::Vec temp2 = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
     biscuit::Vec result = rec.scratchVec();
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
 
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(v0, 0b0101);
-    rec.v0Modified();
-    as.VMV(temp1, src1);
-    as.VSLIDE1UP(temp2, src2, x0);
-    as.VMERGE(result, temp2, temp1);
+    if (!instruction.raw.vex.L) {
+        rec.setVectorState(SEW::E64, 2);
+        as.VMV(result, src1);
+        as.VSLIDEUP(result, src2, 1);
+    } else {
+        rec.setVectorState(SEW::E64, 4);
+        as.VMV(v0, 0b0101);
+        rec.v0Modified();
+        as.VSLIDE1UP(temp, src2, x0);
+        as.VMERGE(result, temp, src1);
+    }
     rec.setVec(&operands[0], result);
 }
 
 FAST_HANDLE(VPUNPCKHBW) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b1010);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E8, 32);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E8, true);
 }
 
 FAST_HANDLE(VPUNPCKHWD) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b1010);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E16, 16);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E16, true);
 }
 
 FAST_HANDLE(VPUNPCKHDQ) {
-    biscuit::Vec temp1 = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec temp3 = rec.scratchVecM2();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(temp3, 0b1010);
-    as.VCOMPRESS(temp2, src1, temp3);
-    as.VCOMPRESS(temp1, src2, temp3);
-    rec.setVectorState(SEW::E32, 8);
-    as.VWADDU(temp3, temp2, x0);
-    as.VWADDU(temp2, temp1, x0);
-    as.VSLIDE1UP(temp1, temp2, x0);
-    as.VOR(temp2, temp1, temp3);
-
-    rec.setVec(&operands[0], temp2);
+    PUNPCK(rec, as, instruction, operands, SEW::E32, true);
 }
 
 FAST_HANDLE(VPUNPCKHQDQ) {
-    biscuit::Vec temp1 = rec.scratchVec();
-    biscuit::Vec temp2 = rec.scratchVec();
+    biscuit::Vec temp = rec.scratchVec();
     biscuit::Vec result = rec.scratchVec();
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
 
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV(v0, 0b0101);
-    rec.v0Modified();
-    as.VMV(temp1, src2);
-    as.VSLIDE1DOWN(temp2, src1, x0);
-    as.VMERGE(result, temp1, temp2);
+    if (!instruction.raw.vex.L) {
+        rec.setVectorState(SEW::E64, 2);
+        as.VMV(result, src2);
+        rec.setVectorState(SEW::E64, 1);
+        as.VSLIDEDOWN(result, src1, 1);
+    } else {
+        rec.setVectorState(SEW::E64, 4);
+        as.VMV(v0, 0b0101);
+        rec.v0Modified();
+        as.VSLIDE1DOWN(temp, src1, x0);
+        as.VMERGE(result, src2, temp);
+    }
     rec.setVec(&operands[0], result);
 }
 
