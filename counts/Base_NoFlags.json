@@ -165,7 +165,7 @@
     "80c201": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x38(56)",
             "RORI            rdx, rdx, 0x8(8)",
             "ADD             rdx, rdx, t1",
@@ -187,7 +187,7 @@
     "80c601": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x38(56)",
             "RORI            rdx, rdx, 0x10(16)",
             "ADD             rdx, rdx, t1",
@@ -209,7 +209,7 @@
     "6683c201": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x30(48)",
             "RORI            rdx, rdx, 0x10(16)",
             "ADD             rdx, rdx, t1",
@@ -460,7 +460,7 @@
     "80ea01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x38(56)",
             "RORI            rdx, rdx, 0x8(8)",
             "SUB             rdx, rdx, t1",
@@ -482,7 +482,7 @@
     "80ee01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x38(56)",
             "RORI            rdx, rdx, 0x10(16)",
             "SUB             rdx, rdx, t1",
@@ -504,7 +504,7 @@
     "6683ea01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            t1, ra, 0x30(48)",
             "RORI            rdx, rdx, 0x10(16)",
             "SUB             rdx, rdx, t1",
@@ -556,7 +556,7 @@
     "802f01": {
         "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "LBU             t2, rdi, 0x0(0)",
             "SUB             ra, t2, t1",
             "SB              ra, rdi, 0x0(0)"
@@ -566,7 +566,7 @@
     "66832f01": {
         "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "LHU             t2, rdi, 0x0(0)",
             "SUB             ra, t2, t1",
             "SH              ra, rdi, 0x0(0)"
@@ -576,7 +576,7 @@
     "832f01": {
         "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "LWU             t2, rdi, 0x0(0)",
             "SUB             ra, t2, t1",
             "SW              ra, rdi, 0x0(0)"
@@ -586,7 +586,7 @@
     "48832f01": {
         "instruction_count": 4,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "LD              t2, rdi, 0x0(0)",
             "SUB             ra, t2, t1",
             "SD              ra, rdi, 0x0(0)"
@@ -804,7 +804,7 @@
     "80d201": {
         "instruction_count": 7,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t3, rdx, 0xff(255)",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -830,7 +830,7 @@
     "80d601": {
         "instruction_count": 10,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "SRLI            t3, rdx, 0x8(8)",
             "ANDI            t3, t3, 0xff(255)",
             "ADD             ra, t3, t2",
@@ -862,7 +862,7 @@
     "6683d201": {
         "instruction_count": 8,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ZEXT.H          t3, rdx",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -924,7 +924,7 @@
     "801701": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LBU             t3, rdi, 0x0(0)",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -935,7 +935,7 @@
     "66831701": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LHU             t3, rdi, 0x0(0)",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -946,7 +946,7 @@
     "831701": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LWU             t3, rdi, 0x0(0)",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -957,7 +957,7 @@
     "48831701": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LD              t3, rdi, 0x0(0)",
             "ADD             ra, t3, t2",
             "ADD             t1, ra, cf",
@@ -1176,7 +1176,7 @@
     "80da01": {
         "instruction_count": 7,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t3, rdx, 0xff(255)",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -1202,7 +1202,7 @@
     "80de01": {
         "instruction_count": 10,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "SRLI            t3, rdx, 0x8(8)",
             "ANDI            t3, t3, 0xff(255)",
             "SUB             ra, t3, t2",
@@ -1234,7 +1234,7 @@
     "6683da01": {
         "instruction_count": 8,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ZEXT.H          t3, rdx",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -1296,7 +1296,7 @@
     "801f01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LBU             t3, rdi, 0x0(0)",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -1307,7 +1307,7 @@
     "66831f01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LHU             t3, rdi, 0x0(0)",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -1318,7 +1318,7 @@
     "831f01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LWU             t3, rdi, 0x0(0)",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -1329,7 +1329,7 @@
     "48831f01": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "LD              t3, rdi, 0x0(0)",
             "SUB             ra, t3, t2",
             "SUB             t1, ra, cf",
@@ -2932,7 +2932,7 @@
         "instruction_count": 17,
         "expected_asm": [
             "ANDI            ra, rdx, 0xff(255)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t2, t2, 0x7(7)",
@@ -2956,7 +2956,7 @@
         "expected_asm": [
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            ra, ra, 0xff(255)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t2, t2, 0x7(7)",
@@ -2981,7 +2981,7 @@
         "instruction_count": 18,
         "expected_asm": [
             "ZEXT.H          ra, rdx",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t2, t2, 0xf(15)",
@@ -3197,7 +3197,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LBU             ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t2, t2, 0x7(7)",
@@ -3218,7 +3218,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LHU             ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x2c(44)",
             "ANDI            t2, t2, 0xf(15)",
@@ -3378,7 +3378,7 @@
         "instruction_count": 18,
         "expected_asm": [
             "ANDI            ra, rdx, 0xff(255)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x30(48)",
             "ANDI            t2, t2, 0x7(7)",
@@ -3403,7 +3403,7 @@
         "expected_asm": [
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            ra, ra, 0xff(255)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x30(48)",
             "ANDI            t2, t2, 0x7(7)",
@@ -3429,7 +3429,7 @@
         "instruction_count": 19,
         "expected_asm": [
             "ZEXT.H          ra, rdx",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x30(48)",
             "ANDI            t2, t2, 0xf(15)",
@@ -3652,7 +3652,7 @@
         "instruction_count": 16,
         "expected_asm": [
             "LBU             ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x30(48)",
             "ANDI            t2, t2, 0x7(7)",
@@ -3674,7 +3674,7 @@
         "instruction_count": 16,
         "expected_asm": [
             "LHU             ra, rdi, 0x0(0)",
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t2, t1, 0x1f(31)",
             "BEQ             t2, zero, 0x30(48)",
             "ANDI            t2, t2, 0xf(15)",
@@ -3839,7 +3839,7 @@
         "instruction_count": 17,
         "expected_asm": [
             "ANDI            t1, rdx, 0xff(255)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDIW           t4, zero, 0x9(9)",
             "REMUW           ra, ra, t4",
@@ -3863,7 +3863,7 @@
         "expected_asm": [
             "SRLI            t1, rdx, 0x8(8)",
             "ANDI            t1, t1, 0xff(255)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDIW           t4, zero, 0x9(9)",
             "REMUW           ra, ra, t4",
@@ -3888,7 +3888,7 @@
         "instruction_count": 18,
         "expected_asm": [
             "ZEXT.H          t1, rdx",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDIW           t4, zero, 0x11(17)",
             "REMUW           ra, ra, t4",
@@ -3912,7 +3912,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "ADD.UW          t1, rdx, zero",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDI            t2, t1, 0x0(0)",
             "BEQ             ra, zero, 0x20(32)",
@@ -3930,7 +3930,7 @@
     "48d1d2": {
         "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            ra, t2, 0x3f(63)",
             "ADDI            t1, rdx, 0x0(0)",
             "BEQ             ra, zero, 0x20(32)",
@@ -4169,7 +4169,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LBU             t1, rdi, 0x0(0)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDIW           t4, zero, 0x9(9)",
             "REMUW           ra, ra, t4",
@@ -4190,7 +4190,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LHU             t1, rdi, 0x0(0)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDIW           t4, zero, 0x11(17)",
             "REMUW           ra, ra, t4",
@@ -4211,7 +4211,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "LWU             t1, rdi, 0x0(0)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x1f(31)",
             "ADDI            t2, t1, 0x0(0)",
             "BEQ             ra, zero, 0x20(32)",
@@ -4230,7 +4230,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "LD              t1, rdi, 0x0(0)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "ANDI            ra, t3, 0x3f(63)",
             "ADDI            t2, t1, 0x0(0)",
             "BEQ             ra, zero, 0x20(32)",
@@ -4409,7 +4409,7 @@
         "instruction_count": 17,
         "expected_asm": [
             "ANDI            ra, rdx, 0xff(255)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDIW           t3, zero, 0x9(9)",
             "REMUW           t2, t2, t3",
@@ -4433,7 +4433,7 @@
         "expected_asm": [
             "SRLI            ra, rdx, 0x8(8)",
             "ANDI            ra, ra, 0xff(255)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDIW           t3, zero, 0x9(9)",
             "REMUW           t2, t2, t3",
@@ -4458,7 +4458,7 @@
         "instruction_count": 18,
         "expected_asm": [
             "ZEXT.H          ra, rdx",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDIW           t3, zero, 0x11(17)",
             "REMUW           t2, t2, t3",
@@ -4482,7 +4482,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "ADD.UW          ra, rdx, zero",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t1, ra, 0x0(0)",
             "BEQ             t2, zero, 0x20(32)",
@@ -4500,7 +4500,7 @@
     "48d1da": {
         "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           t1, zero, 0x1(1)",
+            "BSETI           t1, zero, 0x0(0)",
             "ANDI            t1, t1, 0x3f(63)",
             "ADDI            ra, rdx, 0x0(0)",
             "BEQ             t1, zero, 0x20(32)",
@@ -4739,7 +4739,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LBU             ra, rdi, 0x0(0)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDIW           t3, zero, 0x9(9)",
             "REMUW           t2, t2, t3",
@@ -4760,7 +4760,7 @@
         "instruction_count": 15,
         "expected_asm": [
             "LHU             ra, rdi, 0x0(0)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDIW           t3, zero, 0x11(17)",
             "REMUW           t2, t2, t3",
@@ -4781,7 +4781,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "LWU             ra, rdi, 0x0(0)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t1, ra, 0x0(0)",
             "BEQ             t2, zero, 0x20(32)",
@@ -4800,7 +4800,7 @@
         "instruction_count": 13,
         "expected_asm": [
             "LD              ra, rdi, 0x0(0)",
-            "ADDIW           t2, zero, 0x1(1)",
+            "BSETI           t2, zero, 0x0(0)",
             "ANDI            t2, t2, 0x3f(63)",
             "ADDI            t1, ra, 0x0(0)",
             "BEQ             t2, zero, 0x20(32)",
@@ -4988,7 +4988,7 @@
     "fec6": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            ra, ra, 0x38(56)",
             "RORI            rdx, rdx, 0x10(16)",
             "ADD             rdx, rdx, ra",
@@ -4999,7 +4999,7 @@
     "66ffc2": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x1(1)",
+            "BSETI           ra, zero, 0x0(0)",
             "SLLI            ra, ra, 0x30(48)",
             "RORI            rdx, rdx, 0x10(16)",
             "ADD             rdx, rdx, ra",
@@ -6099,7 +6099,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
+            "BSETI           t4, zero, 0x4(4)",
             "SUB             t4, t4, t2",
             "SLLW            t3, ra, t2",
             "SRLW            t5, t1, t4",
@@ -6120,7 +6120,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
+            "BSETI           t4, zero, 0x5(5)",
             "SUB             t4, t4, t2",
             "SLLW            t3, ra, t2",
             "SRLW            t5, t1, t4",
@@ -6136,7 +6136,7 @@
             "ANDI            ra, ra, 0x3f(63)",
             "ADDI            t1, rdx, 0x0(0)",
             "BEQ             ra, zero, 0x18(24)",
-            "ADDIW           t2, zero, 0x40(64)",
+            "BSETI           t2, zero, 0x6(6)",
             "SUB             t2, t2, ra",
             "SLL             t1, rdx, ra",
             "SRL             t3, rbx, t2",
@@ -6188,7 +6188,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
+            "BSETI           t4, zero, 0x4(4)",
             "SUB             t4, t4, t2",
             "SLLW            t3, ra, t2",
             "SRLW            t5, t1, t4",
@@ -6206,7 +6206,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
+            "BSETI           t4, zero, 0x5(5)",
             "SUB             t4, t4, t2",
             "SLLW            t3, ra, t2",
             "SRLW            t5, t1, t4",
@@ -6223,7 +6223,7 @@
             "ANDI            t1, t1, 0x3f(63)",
             "ADDI            t2, ra, 0x0(0)",
             "BEQ             t1, zero, 0x18(24)",
-            "ADDIW           t3, zero, 0x40(64)",
+            "BSETI           t3, zero, 0x6(6)",
             "SUB             t3, t3, t1",
             "SLL             t2, ra, t1",
             "SRL             t4, rdx, t3",
@@ -6275,7 +6275,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
+            "BSETI           t4, zero, 0x4(4)",
             "SUB             t4, t4, t2",
             "SRLW            t3, ra, t2",
             "SLLW            t5, t1, t4",
@@ -6296,7 +6296,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
+            "BSETI           t4, zero, 0x5(5)",
             "SUB             t4, t4, t2",
             "SRLW            t3, ra, t2",
             "SLLW            t5, t1, t4",
@@ -6312,7 +6312,7 @@
             "ANDI            ra, ra, 0x3f(63)",
             "ADDI            t1, rdx, 0x0(0)",
             "BEQ             ra, zero, 0x18(24)",
-            "ADDIW           t2, zero, 0x40(64)",
+            "BSETI           t2, zero, 0x6(6)",
             "SUB             t2, t2, ra",
             "SRL             t1, rdx, ra",
             "SLL             t3, rbx, t2",
@@ -6363,7 +6363,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x10(16)",
+            "BSETI           t4, zero, 0x4(4)",
             "SUB             t4, t4, t2",
             "SRLW            t3, ra, t2",
             "SLLW            t5, t1, t4",
@@ -6381,7 +6381,7 @@
             "ANDI            t2, t2, 0x1f(31)",
             "ADDI            t3, ra, 0x0(0)",
             "BEQ             t2, zero, 0x18(24)",
-            "ADDIW           t4, zero, 0x20(32)",
+            "BSETI           t4, zero, 0x5(5)",
             "SUB             t4, t4, t2",
             "SRLW            t3, ra, t2",
             "SLLW            t5, t1, t4",
@@ -6398,7 +6398,7 @@
             "ANDI            t1, t1, 0x3f(63)",
             "ADDI            t2, ra, 0x0(0)",
             "BEQ             t1, zero, 0x18(24)",
-            "ADDIW           t3, zero, 0x40(64)",
+            "BSETI           t3, zero, 0x6(6)",
             "SUB             t3, t3, t1",
             "SRL             t2, ra, t1",
             "SLL             t4, rdx, t3",
@@ -6613,7 +6613,7 @@
             "SRLI            t3, rcx, 0x8(8)",
             "ANDI            t3, t3, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
-            "ADDIW           t4, zero, 0x1(1)",
+            "BSETI           t4, zero, 0x0(0)",
             "SLL             t4, t4, t3",
             "ADDI            t4, t4, 0xffffffff(-1)",
             "SLTIU           t5, t3, 0x20(32)",
@@ -6634,7 +6634,7 @@
             "SRLI            t2, rcx, 0x8(8)",
             "ANDI            t2, t2, 0xff(255)",
             "ANDI            t1, rcx, 0xff(255)",
-            "ADDIW           t3, zero, 0x1(1)",
+            "BSETI           t3, zero, 0x0(0)",
             "SLL             t3, t3, t2",
             "ADDI            t3, t3, 0xffffffff(-1)",
             "SLTIU           t4, t2, 0x40(64)",
@@ -6656,7 +6656,7 @@
             "SRLI            t3, rcx, 0x8(8)",
             "ANDI            t3, t3, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
-            "ADDIW           t4, zero, 0x1(1)",
+            "BSETI           t4, zero, 0x0(0)",
             "SLL             t4, t4, t3",
             "ADDI            t4, t4, 0xffffffff(-1)",
             "SLTIU           t5, t3, 0x20(32)",
@@ -6678,7 +6678,7 @@
             "SRLI            t3, rcx, 0x8(8)",
             "ANDI            t3, t3, 0xff(255)",
             "ANDI            t2, rcx, 0xff(255)",
-            "ADDIW           t4, zero, 0x1(1)",
+            "BSETI           t4, zero, 0x0(0)",
             "SLL             t4, t4, t3",
             "ADDI            t4, t4, 0xffffffff(-1)",
             "SLTIU           t5, t3, 0x40(64)",
@@ -6808,7 +6808,7 @@
             "BNE             t2, t3, 0x14(20)",
             "SC.D            t5, ra, t4, aq, rl",
             "BNE             zero, t5, 0xfffffff4(-12)",
-            "ADDIW           zf, zero, 0x1(1)",
+            "BSETI           zf, zero, 0x0(0)",
             "JAL             zero, 0x44(68)",
             "ADDIW           zf, zero, 0x0(0)",
             "SRLI            rdx, t2, 0x20(32)",
@@ -6821,7 +6821,7 @@
             "SC.D            t5, t1, t5, aq, rl",
             "BNE             zero, t5, 0xfffffff0(-16)",
             "SD              t4, ra, 0x0(0)",
-            "ADDIW           zf, zero, 0x1(1)",
+            "BSETI           zf, zero, 0x0(0)",
             "JAL             zero, 0x10(16)",
             "ADDIW           zf, zero, 0x0(0)",
             "SRLI            rdx, t2, 0x20(32)",

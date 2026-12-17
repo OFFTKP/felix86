@@ -269,7 +269,7 @@
     "f30f16dc": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSRL.VX         v3, xmm4, ra, none",
             "VSLL.VX         v2, v3, ra, none",
@@ -280,7 +280,7 @@
     "f30f16d2": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSRL.VX         v3, xmm2, ra, none",
             "VSLL.VX         v2, v3, ra, none",
@@ -293,7 +293,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSRL.VX         v4, v2, ra, none",
             "VSLL.VX         v3, v4, ra, none",
@@ -304,7 +304,7 @@
     "f30f12dc": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSLL.VX         v2, xmm4, ra, none",
             "VSRL.VX         v3, v2, ra, none",
@@ -315,7 +315,7 @@
     "f30f12d2": {
         "instruction_count": 5,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSLL.VX         v2, xmm2, ra, none",
             "VSRL.VX         v3, v2, ra, none",
@@ -328,7 +328,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "VSLL.VX         v3, v2, ra, none",
             "VSRL.VX         v4, v3, ra, none",
