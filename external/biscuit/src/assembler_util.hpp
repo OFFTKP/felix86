@@ -28,7 +28,7 @@ namespace biscuit {
 
 // J-type immediates only provide -1MiB to +1MiB range branches.
 [[nodiscard]] constexpr bool IsValidJTypeImm(ptrdiff_t value) {
-    return value >= -0x80000 && value <= 0x7FFFF;
+    return value >= -0x100000 && value <= 0xFFFFF;
 }
 
 // CB-type immediates only provide -256B to +256B range branches.
