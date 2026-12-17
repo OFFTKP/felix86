@@ -140,12 +140,24 @@ static void run_on_stack(void* args, u8* stack_top, void (*func)(void*, void*), 
 }
 #endif
 
-static void* pthread_handler(void* args) {
+[[noreturn]] static void start_on_host_stack(void* args, void (*func)(void*, void*)) {
     u8* host_stack = (u8*)mmap(nullptr, host_stack_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK, -1, 0);
     ASSERT(host_stack != MAP_FAILED);
-    run_on_stack(args, host_stack + host_stack_size, pthread_handler_impl, host_stack);
+    run_on_stack(args, host_stack + host_stack_size, func, host_stack);
     UNREACHABLE();
-    return nullptr;
+}
+
+static void* pthread_handler(void* args) {
+    start_on_host_stack(args, pthread_handler_impl);
+}
+
+void Threads::StartMainThread(ThreadState* state) {
+    start_on_host_stack(state, [](void* args, void* host_stack) {
+        auto* main_state = static_cast<ThreadState*>(args);
+        main_state->host_stack = host_stack;
+        StartThread(main_state);
+        UNREACHABLE();
+    });
 }
 
 static int clone_handler(void* args) {

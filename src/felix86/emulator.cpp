@@ -481,8 +481,7 @@ void Emulator::Start() {
         }
     }
 
-    Threads::StartThread(main_state);
-    UNREACHABLE();
+    Threads::StartMainThread(main_state);
 }
 
 void Emulator::StartTest(const TestConfig& config, u64 stack) {
