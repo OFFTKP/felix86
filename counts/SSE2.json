@@ -2799,10 +2799,14 @@
         "disassembly": "packusdw xmm1, [rdi]"
     },
     "660f63dc": {
-        "instruction_count": 6,
+        "instruction_count": 5,
         "expected_asm": [
+<<<<<<< HEAD
             "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
+=======
+            "VSETVLI         ra, zero, e8, m1, tu, mu",
+>>>>>>> 91dcd13f (Recompiler: Use vsetvli with x0 for VLMAX)
             "VMV1R.V         v2, xmm3",
             "VSLIDEUP.VI     v2, xmm4, 0x10(16), none",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
@@ -2811,10 +2815,14 @@
         "disassembly": "packsswb xmm3, xmm4"
     },
     "660f63d2": {
-        "instruction_count": 6,
+        "instruction_count": 5,
         "expected_asm": [
+<<<<<<< HEAD
             "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
+=======
+            "VSETVLI         ra, zero, e8, m1, tu, mu",
+>>>>>>> 91dcd13f (Recompiler: Use vsetvli with x0 for VLMAX)
             "VMV1R.V         v2, xmm2",
             "VSLIDEUP.VI     v2, xmm2, 0x10(16), none",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
@@ -2823,12 +2831,16 @@
         "disassembly": "packsswb xmm2, xmm2"
     },
     "660f630f": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v4, rdi, none, 1",
+<<<<<<< HEAD
             "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
+=======
+            "VSETVLI         ra, zero, e8, m1, tu, mu",
+>>>>>>> 91dcd13f (Recompiler: Use vsetvli with x0 for VLMAX)
             "VMV1R.V         v2, xmm1",
             "VSLIDEUP.VI     v2, v4, 0x10(16), none",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",

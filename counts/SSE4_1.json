@@ -842,15 +842,20 @@
         "disassembly": "ptest xmm1, [rdi]"
     },
     "660f3a420707": {
-        "instruction_count": 32,
+        "instruction_count": 31,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "BSETI           ra, zero, 0x7(7)",
             "AUIPC           t1, 0x0(0)",
+<<<<<<< HEAD
             "ADDI            t1, t1, 0x54(84)",
             "BSETI           t2, zero, 0x5(5)",
             "VSETVLI         zero, t2, e8, m1, tu, mu",
+=======
+            "ADDI            t1, t1, 0x50(80)",
+            "VSETVLI         t2, zero, e8, m1, tu, mu",
+>>>>>>> 91dcd13f (Recompiler: Use vsetvli with x0 for VLMAX)
             "VMV.V.X         v6, ra",
             "VIOTA.M         v4, v6, none",
             "VADD.VI         v4, v4, 0xc(12), none",
