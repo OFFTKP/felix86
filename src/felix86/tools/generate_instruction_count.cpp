@@ -1250,6 +1250,7 @@ int main() {
     GEN_SSE(phaddsw);
     GEN(palignr(xmm2, xmm3, 10));
     GEN(palignr(xmm2, xmm3, 16));
+    GEN(palignr(xmm2, xmm3, 0));
 
     GEN_MMX(pabsb);
     GEN_MMX(pabsw);
@@ -1585,6 +1586,11 @@ int main() {
     GEN_AVX(vpunpckhdq);
     GEN_AVX(vpunpckhqdq);
     GEN_AVX_IMM(vpalignr);
+    GEN(vpalignr(xmm3, xmm4, xmm5, 5));
+    GEN(vpalignr(xmm3, xmm4, xmm5, 21));
+    GEN(vpalignr(ymm3, ymm4, ymm5, 5));
+    GEN(vpalignr(ymm3, ymm4, ymm5, 21));
+    GEN(vpalignr(ymm3, ymm3, ymm5, 5));
 
     GEN_AVX_XMM3_IMM(vroundss);
     GEN_AVX_XMM3_IMM(vroundsd);

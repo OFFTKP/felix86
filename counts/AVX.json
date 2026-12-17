@@ -6779,47 +6779,102 @@
         "disassembly": "vpunpckhqdq ymm1, ymm2, [rdi]"
     },
     "c4e3590fddaa": {
-        "instruction_count": 4,
+        "instruction_count": 2,
         "expected_asm": [
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VXOR.VV         v4, v4, v4, none",
-            "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm3, v4, 0x0(0)"
+            "VMV.V.I         xmm3, 0x0(0)"
         ],
         "disassembly": "vpalignr xmm3, xmm4, xmm5, 0xAA"
     },
     "c4e3690f0faa": {
-        "instruction_count": 6,
+        "instruction_count": 4,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v6, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VXOR.VV         v4, v4, v4, none",
-            "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v4, 0x0(0)"
+            "VMV.V.I         xmm1, 0x0(0)"
         ],
         "disassembly": "vpalignr xmm1, xmm2, [rdi], 0xAA"
     },
     "c4e35d0fddaa": {
-        "instruction_count": 3,
+        "instruction_count": 2,
         "expected_asm": [
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VXOR.VV         v4, v4, v4, none",
-            "VMV1R.V         xmm3, v4"
+            "VMV.V.I         xmm3, 0x0(0)"
         ],
         "disassembly": "vpalignr ymm3, ymm4, ymm5, 0xAA"
     },
     "c4e36d0f0faa": {
-        "instruction_count": 6,
+        "instruction_count": 5,
         "expected_asm": [
             "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
-            "VLE8.V          v6, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VXOR.VV         v4, v4, v4, none",
-            "VMV1R.V         xmm1, v4"
+            "VMV.V.I         xmm1, 0x0(0)"
         ],
         "disassembly": "vpalignr ymm1, ymm2, [rdi], 0xAA"
+    },
+    "c4e3590fdd05": {
+        "instruction_count": 5,
+        "expected_asm": [
+            "BSETI           ra, zero, 0x5(5)",
+            "VSETVLI         zero, ra, e8, m1, tu, mu",
+            "VSLIDEUP.VI     v2, xmm5, 0xb(11), none",
+            "VSLIDEUP.VI     v2, xmm4, 0x1b(27), none",
+            "VSLIDEDOWN.VI   xmm3, v2, 0x10(16), none"
+        ],
+        "disassembly": "vpalignr xmm3, xmm4, xmm5, 0x05"
+    },
+    "c4e3590fdd15": {
+        "instruction_count": 4,
+        "expected_asm": [
+            "BSETI           ra, zero, 0x5(5)",
+            "VSETVLI         zero, ra, e8, m1, tu, mu",
+            "VSLIDEUP.VI     v2, xmm4, 0x10(16), none",
+            "VSLIDEDOWN.VI   xmm3, v2, 0x15(21), none"
+        ],
+        "disassembly": "vpalignr xmm3, xmm4, xmm5, 0x15"
+    },
+    "c4e35d0fdd05": {
+        "instruction_count": 7,
+        "expected_asm": [
+            "ADDIW           ra, zero, 0xfffff800(-2048)",
+            "VSETIVLI        zero, 2, e16, m1, tu, mu",
+            "VMV.V.X         vmask, ra",
+            "BSETI           t1, zero, 0x5(5)",
+            "VSETVLI         zero, t1, e8, m1, tu, mu",
+            "VSLIDEDOWN.VI   xmm3, xmm5, 0x5(5), none",
+            "VSLIDEUP.VI     xmm3, xmm4, 0xb(11), v0.t"
+        ],
+        "disassembly": "vpalignr ymm3, ymm4, ymm5, 0x05"
+    },
+    "c4e35d0fdd15": {
+        "instruction_count": 7,
+        "expected_asm": [
+            "ADDIW           ra, zero, 0x7ff(2047)",
+            "VSETIVLI        zero, 2, e16, m1, tu, mu",
+            "VMV.V.X         vmask, ra",
+            "BSETI           t1, zero, 0x5(5)",
+            "VSETVLI         zero, t1, e8, m1, tu, mu",
+            "VMV.V.I         xmm3, 0x0(0)",
+            "VSLIDEDOWN.VI   xmm3, xmm4, 0x5(5), v0.t"
+        ],
+        "disassembly": "vpalignr ymm3, ymm4, ymm5, 0x15"
+    },
+    "c4e3650fdd05": {
+        "instruction_count": 8,
+        "expected_asm": [
+            "ADDIW           ra, zero, 0xfffff800(-2048)",
+            "VSETIVLI        zero, 2, e16, m1, tu, mu",
+            "VMV.V.X         vmask, ra",
+            "BSETI           t1, zero, 0x5(5)",
+            "VSETVLI         zero, t1, e8, m1, tu, mu",
+            "VSLIDEDOWN.VI   v2, xmm5, 0x5(5), none",
+            "VSLIDEUP.VI     v2, xmm3, 0xb(11), v0.t",
+            "VMV1R.V         xmm3, v2"
+        ],
+        "disassembly": "vpalignr ymm3, ymm3, ymm5, 0x05"
     },
     "c4e3590addaa": {
         "instruction_count": 17,

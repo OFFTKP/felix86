@@ -8809,21 +8809,23 @@ FAST_HANDLE(PALIGNR) {
         rec.setVectorState(SEW::E8, elements);
         as.VXOR(dst, dst, dst);
         rec.setVec(&operands[0], dst);
-        return;
-    }
-
-    biscuit::Vec result = rec.scratchVec();
-    rec.setVectorState(SEW::E8, 16);
-
-    if (imm > elements) {
-        as.VXOR(result, result, result);
-        rec.setVectorState(SEW::E8, 2 * elements - imm);
-        as.VSLIDEDOWN(result, dst, imm - elements);
+    } else if (imm == elements) {
+        rec.setVec(&operands[0], dst);
+    } else if (imm == 0) {
+        rec.setVec(&operands[0], src);
     } else {
-        as.VSLIDEDOWN(result, src, imm);
-        as.VSLIDEUP(result, dst, elements - imm);
+        biscuit::Vec result = rec.scratchVec();
+        rec.setVectorState(SEW::E8, 16);
+        if (imm > elements) {
+            as.VXOR(result, result, result);
+            rec.setVectorState(SEW::E8, 2 * elements - imm);
+            as.VSLIDEDOWN(result, dst, imm - elements);
+        } else {
+            as.VSLIDEDOWN(result, src, imm);
+            as.VSLIDEUP(result, dst, elements - imm);
+        }
+        rec.setVec(&operands[0], result);
     }
-    rec.setVec(&operands[0], result);
 }
 
 FAST_HANDLE(BSF) {
@@ -18328,48 +18330,62 @@ FAST_HANDLE(VUCOMISS) {
 }
 
 FAST_HANDLE(VPALIGNR) {
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec group_low = rec.scratchVec();
-    biscuit::Vec group_high = rec.scratchVec();
-    biscuit::Vec rlow = rec.scratchVec();
-    biscuit::Vec rhigh = rec.scratchVec();
-    ASSERT(group_low.Index() + 1 == group_high.Index());
+    bool ymm = instruction.raw.vex.L;
+    u8 imm = rec.getImmediate(&operands[3]);
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
-    u8 imm = rec.getImmediate(&operands[3]);
-    rec.setVectorState(SEW::E64, 4);
+    biscuit::Vec dst = rec.getVec(&operands[0]);
 
     if (imm >= 32) {
-        as.VXOR(rlow, rlow, rlow);
-        rec.setVec(&operands[0], rlow);
-        return;
-    }
-
-    as.VXOR(rlow, rlow, rlow);
-    as.VXOR(rhigh, rhigh, rhigh);
-    as.VMV1R(group_low, src2);
-    as.VSLIDEUP(group_low, src1, 2);
-
-    if (!is_xmms) {
-        rec.setVectorState(SEW::E64, 2);
-        as.VMV1R(group_high, src1);
-        as.VSLIDEDOWN(group_high, src2, 2);
-    }
-
-    if (imm > 16) {
-        rec.setVectorState(SEW::E8, 32 - imm);
+        rec.setVectorState(SEW::E64, 4);
+        as.VMV(dst, 0);
+        rec.setVec(&operands[0], dst);
+    } else if (!ymm) {
+        biscuit::Vec temp = rec.scratchVec();
+        if (Extensions::VLEN == 256) {
+            rec.setVectorState(SEW::E8, 32);
+            if (imm < 16) {
+                as.VSLIDEUP(temp, src2, 16 - imm);
+                if (imm != 0) {
+                    as.VSLIDEUP(temp, src1, 32 - imm);
+                }
+                as.VSLIDEDOWN(dst, temp, 16);
+            } else {
+                as.VSLIDEUP(temp, src1, 16);
+                as.VSLIDEDOWN(dst, temp, imm);
+            }
+            rec.setVec(&operands[0], dst);
+        } else {
+            rec.setVectorState(SEW::E8, 16);
+            if (imm < 16) {
+                as.VSLIDEDOWN(temp, src2, imm);
+                as.VSLIDEUP(temp, src1, 16 - imm);
+            } else {
+                as.VMV(temp, 0);
+                rec.setVectorState(SEW::E8, 32 - imm);
+                as.VSLIDEDOWN(temp, src1, imm - 16);
+            }
+            rec.setVec(&operands[0], temp);
+        }
+    } else if (imm == 0 || imm == 16) {
+        rec.setVec(&operands[0], imm == 0 ? src2 : src1);
     } else {
-        rec.setVectorState(SEW::E8, 16);
+        biscuit::GPR mask = rec.scratch();
+        biscuit::Vec result = dst == src1 ? rec.scratchVec() : dst;
+        as.LI(mask, (i16)(imm < 16 ? 0xFFFF << (16 - imm) : 0xFFFF >> (imm - 16)));
+        rec.setVectorState(SEW::E16, 2);
+        as.VMV(v0, mask);
+        rec.v0Modified();
+        rec.setVectorState(SEW::E8, 32);
+        if (imm < 16) {
+            as.VSLIDEDOWN(result, src2, imm);
+            as.VSLIDEUP(result, src1, 16 - imm, VecMask::Yes);
+        } else {
+            as.VMV(result, 0);
+            as.VSLIDEDOWN(result, src1, imm - 16, VecMask::Yes);
+        }
+        rec.setVec(&operands[0], result);
     }
-
-    biscuit::GPR temp = rec.scratch();
-    as.LI(temp, imm); // TODO: optimize
-    as.VSLIDEDOWN(rlow, group_low, temp);
-    as.VSLIDEDOWN(rhigh, group_high, temp);
-    rec.setVectorState(SEW::E64, 4);
-    as.VSLIDEUP(rlow, rhigh, 2);
-
-    rec.setVec(&operands[0], rlow);
 }
 
 FAST_HANDLE(VPMOVMSKB) {
