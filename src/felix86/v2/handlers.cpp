@@ -4209,7 +4209,7 @@ FAST_HANDLE(MOVD) {
         }
         rec.setVec(&operands[0], src);
     } else if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY || rec.isGPR(operands[1].reg.value)) {
-        biscuit::GPR src = rec.getGPR(&operands[1]);
+        biscuit::GPR src = operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY ? rec.getGPR(&operands[1]) : rec.getGPR(&operands[1], X86_SIZE_QWORD);
         biscuit::Vec dst = rec.getVec(&operands[0]);
 
         rec.setVectorState(SEW::E32, 4);
@@ -4221,7 +4221,7 @@ FAST_HANDLE(MOVD) {
         ASSERT(operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER && operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER);
 
         if (rec.isGPR(operands[0].reg.value)) {
-            biscuit::GPR dst = rec.getGPR(&operands[0]);
+            biscuit::GPR dst = rec.scratch();
             biscuit::Vec src = rec.getVec(&operands[1]);
 
             rec.setVectorState(SEW::E32, 4);
@@ -15712,22 +15712,12 @@ FAST_HANDLE(VMOVD) {
         rec.setVec(&operands[0], src);
     } else if (operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
         if (rec.isXMM(rec.zydisToRef(operands[0].reg.value))) {
+            ASSERT(operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY || rec.isGPR(operands[1].reg.value));
+            biscuit::GPR reg = operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY ? rec.getGPR(&operands[1]) : rec.getGPR(&operands[1], X86_SIZE_QWORD);
             biscuit::Vec dst = rec.getVec(&operands[0]);
-            biscuit::Vec src;
-            if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY || rec.isXMM(rec.zydisToRef(operands[1].reg.value))) {
-                src = rec.getVec(&operands[1]);
-            } else {
-                rec.setVectorState(SEW::E32, 8);
-                ASSERT(operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && rec.isGPR(operands[1].reg.value));
-                src = rec.scratchVec();
-                biscuit::GPR reg = rec.getGPR(&operands[1], X86_SIZE_QWORD);
-                as.VMV_SX(src, reg);
-            }
             rec.setVectorState(SEW::E32, 8);
-            as.VMV(v0, 0b1);
-            as.VMNOT(v0, v0);
-            rec.v0Modified();
-            as.VMERGE(dst, src, 0);
+            as.VMV(dst, 0);
+            as.VMV_SX(dst, reg);
             rec.setVec(&operands[0], dst);
         } else {
             biscuit::GPR dst = rec.scratch();
@@ -15737,6 +15727,7 @@ FAST_HANDLE(VMOVD) {
             rec.setGPR(&operands[0], dst);
         }
     } else {
+        UNREACHABLE();
     }
 }
 
@@ -15747,20 +15738,19 @@ FAST_HANDLE(VMOVQ) {
     } else if (operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER) {
         if (rec.isXMM(rec.zydisToRef(operands[0].reg.value))) {
             biscuit::Vec dst = rec.getVec(&operands[0]);
-            biscuit::Vec src;
-            if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY || rec.isXMM(rec.zydisToRef(operands[1].reg.value))) {
-                src = rec.getVec(&operands[1]);
-            } else {
+            if (operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY || rec.isGPR(operands[1].reg.value)) {
+                biscuit::GPR reg =
+                    operands[1].type == ZYDIS_OPERAND_TYPE_MEMORY ? rec.getGPR(&operands[1]) : rec.getGPR(&operands[1], X86_SIZE_QWORD);
                 rec.setVectorState(SEW::E64, 4);
-                ASSERT(operands[1].type == ZYDIS_OPERAND_TYPE_REGISTER && rec.isGPR(operands[1].reg.value));
-                src = rec.scratchVec();
-                biscuit::GPR reg = rec.getGPR(&operands[1], X86_SIZE_QWORD);
-                as.VMV_SX(src, reg);
+                as.VMV(dst, 0);
+                as.VMV_SX(dst, reg);
+            } else {
+                biscuit::Vec src = rec.getVec(&operands[1]);
+                rec.setVectorState(SEW::E64, 4);
+                as.VMV(v0, 0b1110);
+                rec.v0Modified();
+                as.VMERGE(dst, src, 0);
             }
-            rec.setVectorState(SEW::E64, 4);
-            as.VMV(v0, 0b1110);
-            rec.v0Modified();
-            as.VMERGE(dst, src, 0);
             rec.setVec(&operands[0], dst);
         } else {
             biscuit::GPR dst = rec.scratch();

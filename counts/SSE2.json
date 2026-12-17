@@ -6299,19 +6299,17 @@
         "disassembly": "pmovmskb eax, mm2"
     },
     "660f6ec8": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADD.UW          ra, rax, zero",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         xmm1, 0x0(0)",
-            "VMV.S.X         xmm1, ra"
+            "VMV.S.X         xmm1, rax"
         ],
         "disassembly": "movd xmm1, eax"
     },
     "660f7ec8": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
-            "ADD.UW          ra, rax, zero",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.X.S         ra, xmm1",
             "ADD.UW          rax, ra, zero"
@@ -6337,22 +6335,20 @@
         "disassembly": "movd [rdi], xmm1"
     },
     "0f6ec8": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "ADD.UW          ra, rax, zero",
-            "ADDI            t1, state, 0x92(146)",
+            "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
-            "VLE64.V         v9, t1, none, 1",
+            "VLE64.V         v9, ra, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         v9, 0x0(0)",
-            "VMV.S.X         v9, ra"
+            "VMV.S.X         v9, rax"
         ],
         "disassembly": "movd mm1, eax"
     },
     "0f7ec8": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "ADD.UW          ra, rax, zero",
             "ADDI            t1, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, t1, none, 1",
