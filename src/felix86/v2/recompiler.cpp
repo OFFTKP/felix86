@@ -397,6 +397,7 @@ Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
     if (g_config.auto_compress) {
         as.EnableOptimization(Optimization::AutoCompress);
     }
+    as.EnableOptimization(Optimization::UseBitManipulation);
 
     useCodeCache(createPrivateCodeCache());
 }
