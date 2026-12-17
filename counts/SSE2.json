@@ -769,7 +769,7 @@
         "disassembly": "cvtsi2sd xmm1, dword ptr [rdi]"
     },
     "f2480f2dc3": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, xmm3",
@@ -778,32 +778,29 @@
             "SLLI            ra, ra, 0x35(53)",
             "FMV.D.X         ft9, ra",
             "FLT.D           ra, ft8, ft9",
-            "BNE             zero, ra, 0xc(12)",
-            "ADDIW           rax, zero, 0xffffffff(-1)",
-            "SLLI            rax, rax, 0x3f(63)"
+            "BNE             zero, ra, 0x8(8)",
+            "BSETI           rax, zero, 0x3f(63)"
         ],
         "disassembly": "cvtsd2si rax, xmm3"
     },
     "f20f2dc2": {
-        "instruction_count": 12,
+        "instruction_count": 10,
         "expected_asm": [
             "ADD.UW          ra, rax, zero",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, xmm2",
             "FCVT.W.D        ra, ft8, dyn",
-            "ADDIW           t1, zero, 0x1(1)",
-            "SLLI            t1, t1, 0x1f(31)",
+            "BSETI           t1, zero, 0x1f(31)",
             "FCVT.L.D        t2, ft8, dyn",
             "SLT             t1, t2, t1",
-            "BNE             zero, t1, 0xc(12)",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BNE             zero, t1, 0x8(8)",
+            "BSETI           ra, zero, 0x1f(31)",
             "ADD.UW          rax, ra, zero"
         ],
         "disassembly": "cvtsd2si eax, xmm2"
     },
     "f20f2d07": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
             "VSETIVLI        zero, 8, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -811,19 +808,17 @@
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, v2",
             "FCVT.W.D        ra, ft8, dyn",
-            "ADDIW           t1, zero, 0x1(1)",
-            "SLLI            t1, t1, 0x1f(31)",
+            "BSETI           t1, zero, 0x1f(31)",
             "FCVT.L.D        t2, ft8, dyn",
             "SLT             t1, t2, t1",
-            "BNE             zero, t1, 0xc(12)",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BNE             zero, t1, 0x8(8)",
+            "BSETI           ra, zero, 0x1f(31)",
             "ADD.UW          rax, ra, zero"
         ],
         "disassembly": "cvtsd2si eax, qword ptr [rdi]"
     },
     "f2480f2d07": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
             "VSETIVLI        zero, 8, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -834,14 +829,13 @@
             "SLLI            ra, ra, 0x35(53)",
             "FMV.D.X         ft9, ra",
             "FLT.D           ra, ft8, ft9",
-            "BNE             zero, ra, 0xc(12)",
-            "ADDIW           rax, zero, 0xffffffff(-1)",
-            "SLLI            rax, rax, 0x3f(63)"
+            "BNE             zero, ra, 0x8(8)",
+            "BSETI           rax, zero, 0x3f(63)"
         ],
         "disassembly": "cvtsd2si rax, [rdi]"
     },
     "f2480f2cc3": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, xmm3",
@@ -850,32 +844,29 @@
             "SLLI            ra, ra, 0x35(53)",
             "FMV.D.X         ft9, ra",
             "FLT.D           ra, ft8, ft9",
-            "BNE             zero, ra, 0xc(12)",
-            "ADDIW           rax, zero, 0xffffffff(-1)",
-            "SLLI            rax, rax, 0x3f(63)"
+            "BNE             zero, ra, 0x8(8)",
+            "BSETI           rax, zero, 0x3f(63)"
         ],
         "disassembly": "cvttsd2si rax, xmm3"
     },
     "f20f2cc2": {
-        "instruction_count": 12,
+        "instruction_count": 10,
         "expected_asm": [
             "ADD.UW          ra, rax, zero",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, xmm2",
             "FCVT.W.D        ra, ft8, rtz",
-            "ADDIW           t1, zero, 0x1(1)",
-            "SLLI            t1, t1, 0x1f(31)",
+            "BSETI           t1, zero, 0x1f(31)",
             "FCVT.L.D        t2, ft8, rtz",
             "SLT             t1, t2, t1",
-            "BNE             zero, t1, 0xc(12)",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BNE             zero, t1, 0x8(8)",
+            "BSETI           ra, zero, 0x1f(31)",
             "ADD.UW          rax, ra, zero"
         ],
         "disassembly": "cvttsd2si eax, xmm2"
     },
     "f20f2c07": {
-        "instruction_count": 14,
+        "instruction_count": 12,
         "expected_asm": [
             "VSETIVLI        zero, 8, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -883,19 +874,17 @@
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VFMV.F.S        ft8, v2",
             "FCVT.W.D        ra, ft8, rtz",
-            "ADDIW           t1, zero, 0x1(1)",
-            "SLLI            t1, t1, 0x1f(31)",
+            "BSETI           t1, zero, 0x1f(31)",
             "FCVT.L.D        t2, ft8, rtz",
             "SLT             t1, t2, t1",
-            "BNE             zero, t1, 0xc(12)",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BNE             zero, t1, 0x8(8)",
+            "BSETI           ra, zero, 0x1f(31)",
             "ADD.UW          rax, ra, zero"
         ],
         "disassembly": "cvttsd2si eax, qword ptr [rdi]"
     },
     "f2480f2c07": {
-        "instruction_count": 12,
+        "instruction_count": 11,
         "expected_asm": [
             "VSETIVLI        zero, 8, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -906,9 +895,8 @@
             "SLLI            ra, ra, 0x35(53)",
             "FMV.D.X         ft9, ra",
             "FLT.D           ra, ft8, ft9",
-            "BNE             zero, ra, 0xc(12)",
-            "ADDIW           rax, zero, 0xffffffff(-1)",
-            "SLLI            rax, rax, 0x3f(63)"
+            "BNE             zero, ra, 0x8(8)",
+            "BSETI           rax, zero, 0x3f(63)"
         ],
         "disassembly": "cvttsd2si rax, [rdi]"
     },
@@ -941,15 +929,14 @@
         "disassembly": "cvtps2pd xmm3, qword ptr [rdi]"
     },
     "f20fe6dc": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, mf2, tu, mu",
             "VFNCVT.X.F.W    xmm3, xmm4, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         xmm3, xmm3, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -962,15 +949,14 @@
         "disassembly": "cvtpd2dq xmm3, xmm4"
     },
     "f20fe6d2": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, mf2, tu, mu",
             "VFNCVT.X.F.W    v2, xmm2, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         v2, v2, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -985,7 +971,7 @@
         "disassembly": "cvtpd2dq xmm2, xmm2"
     },
     "f20fe61f": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -994,8 +980,7 @@
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         xmm3, xmm3, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -1043,12 +1028,11 @@
         "disassembly": "cvtpd2ps xmm3, [rdi]"
     },
     "660f5bdc": {
-        "instruction_count": 9,
+        "instruction_count": 8,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.X.F.V     xmm3, xmm4, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, xmm4, ft8, none",
@@ -1058,12 +1042,11 @@
         "disassembly": "cvtps2dq xmm3, xmm4"
     },
     "660f5bd2": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.X.F.V     v2, xmm2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, xmm2, ft8, none",
@@ -1074,14 +1057,13 @@
         "disassembly": "cvtps2dq xmm2, xmm2"
     },
     "660f5b1f": {
-        "instruction_count": 11,
+        "instruction_count": 10,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.X.F.V     xmm3, v2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, v2, ft8, none",
@@ -1091,12 +1073,11 @@
         "disassembly": "cvtps2dq xmm3, [rdi]"
     },
     "f30f5bdc": {
-        "instruction_count": 9,
+        "instruction_count": 8,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.RTZ.X.F.V xmm3, xmm4, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, xmm4, ft8, none",
@@ -1106,12 +1087,11 @@
         "disassembly": "cvttps2dq xmm3, xmm4"
     },
     "f30f5bd2": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.RTZ.X.F.V v2, xmm2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, xmm2, ft8, none",
@@ -1122,14 +1102,13 @@
         "disassembly": "cvttps2dq xmm2, xmm2"
     },
     "f30f5b1f": {
-        "instruction_count": 11,
+        "instruction_count": 10,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VFCVT.RTZ.X.F.V xmm3, v2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "LUI             t1, 0x4f000(323584)",
             "FMV.W.X         ft8, t1",
             "VMFLT.VF        vmask, v2, ft8, none",
@@ -1139,15 +1118,14 @@
         "disassembly": "cvttps2dq xmm3, [rdi]"
     },
     "660fe6dc": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, mf2, tu, mu",
             "VFNCVT.RTZ.X.F.W xmm3, xmm4, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         xmm3, xmm3, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -1160,15 +1138,14 @@
         "disassembly": "cvttpd2dq xmm3, xmm4"
     },
     "660fe6d2": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "VSETIVLI        zero, 4, e32, mf2, tu, mu",
             "VFNCVT.RTZ.X.F.W v2, xmm2, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         v2, v2, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -1183,7 +1160,7 @@
         "disassembly": "cvttpd2dq xmm2, xmm2"
     },
     "660fe61f": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
@@ -1192,8 +1169,7 @@
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VMV.V.I         vmask, 0xc(12)",
             "VAND.VI         xmm3, xmm3, 0x0(0), v0.t",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -2506,7 +2482,7 @@
     "660f62dc": {
         "instruction_count": 6,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, xmm3, zero, none",
             "VWADDU.VX       v4, xmm4, zero, none",
@@ -2518,7 +2494,7 @@
     "660f62d2": {
         "instruction_count": 6,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, xmm2, zero, none",
             "VWADDU.VX       v4, xmm2, zero, none",
@@ -2532,7 +2508,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v1, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, xmm1, zero, none",
             "VWADDU.VX       v4, v1, zero, none",
@@ -2658,7 +2634,7 @@
     "660f6adc": {
         "instruction_count": 9,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VSLIDEDOWN.VI   v6, xmm3, 0x2(2), none",
             "VSLIDEDOWN.VI   v7, xmm4, 0x2(2), none",
@@ -2673,7 +2649,7 @@
     "660f6ad2": {
         "instruction_count": 9,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VSLIDEDOWN.VI   v6, xmm2, 0x2(2), none",
             "VSLIDEDOWN.VI   v7, xmm2, 0x2(2), none",
@@ -2688,7 +2664,7 @@
     "660f6a0f": {
         "instruction_count": 11,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v1, rdi, none, 1",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -2737,7 +2713,7 @@
     "660ff5dc": {
         "instruction_count": 7,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, xmm3, xmm4, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -2750,7 +2726,7 @@
     "660ff5d2": {
         "instruction_count": 7,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, xmm2, xmm2, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -2765,7 +2741,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v6, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, xmm1, v6, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -2854,7 +2830,7 @@
     "660f63dc": {
         "instruction_count": 6,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VMV1R.V         v2, xmm3",
             "VSLIDEUP.VI     v2, xmm4, 0x10(16), none",
@@ -2866,7 +2842,7 @@
     "660f63d2": {
         "instruction_count": 6,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VMV1R.V         v2, xmm2",
             "VSLIDEUP.VI     v2, xmm2, 0x10(16), none",
@@ -2880,7 +2856,7 @@
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v4, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETVLI         zero, ra, e8, m1, tu, mu",
             "VMV1R.V         v2, xmm1",
             "VSLIDEUP.VI     v2, v4, 0x10(16), none",
@@ -3136,8 +3112,8 @@
         "instruction_count": 6,
         "expected_asm": [
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v2, xmm3, ra, none",
             "VAND.VX         v3, xmm4, ra, none",
             "VMUL.VV         xmm3, v2, v3, none"
@@ -3148,8 +3124,8 @@
         "instruction_count": 6,
         "expected_asm": [
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v2, xmm2, ra, none",
             "VAND.VX         v3, xmm2, ra, none",
             "VMUL.VV         xmm2, v2, v3, none"
@@ -3162,8 +3138,8 @@
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v3, xmm1, ra, none",
             "VAND.VX         v4, v2, ra, none",
             "VMUL.VV         xmm1, v3, v4, none"
@@ -4909,7 +4885,7 @@
             "VLE64.V         v11, t1, none, 1",
             "ADDI            t1, state, 0xb0(176)",
             "VLE64.V         v12, t1, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, v11, v12, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -4925,7 +4901,7 @@
             "ADDI            t1, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, t1, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, v10, v10, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -4942,7 +4918,7 @@
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, t1, none, 1",
             "VLE64.V         v6, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
             "VWMUL.VV        v2, v9, v6, none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
@@ -4961,8 +4937,8 @@
             "ADDI            ra, state, 0xb0(176)",
             "VLE64.V         v12, ra, none, 1",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v2, v11, ra, none",
             "VAND.VX         v3, v12, ra, none",
             "VMUL.VV         v11, v2, v3, none"
@@ -4976,8 +4952,8 @@
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v2, v10, ra, none",
             "VAND.VX         v3, v10, ra, none",
             "VMUL.VV         v10, v2, v3, none"
@@ -4992,8 +4968,8 @@
             "VLE64.V         v9, ra, none, 1",
             "VLE64.V         v2, rdi, none, 1",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "ADDI            ra, zero, 0xffffffff(-1)",
-            "SRLI            ra, ra, 0x20(32)",
+            "ADDIW           ra, zero, 0xffffffff(-1)",
+            "ADD.UW          ra, ra, zero",
             "VAND.VX         v3, v9, ra, none",
             "VAND.VX         v4, v2, ra, none",
             "VMUL.VV         v9, v3, v4, none"
@@ -5508,7 +5484,7 @@
             "VLE64.V         v11, t1, none, 1",
             "ADDI            t1, state, 0xb0(176)",
             "VLE64.V         v12, t1, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, v11, zero, none",
             "VWADDU.VX       v4, v12, zero, none",
@@ -5523,7 +5499,7 @@
             "ADDI            t1, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, t1, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, v10, zero, none",
             "VWADDU.VX       v4, v10, zero, none",
@@ -5540,7 +5516,7 @@
             "VLE64.V         v9, t1, none, 1",
             "VSETIVLI        zero, 4, e8, m1, tu, mu",
             "VLE8.V          v1, rdi, none, 1",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
             "VWADDU.VX       v2, v9, zero, none",
             "VWADDU.VX       v4, v1, zero, none",
@@ -5660,7 +5636,7 @@
     "0f6adc": {
         "instruction_count": 14,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "ADDI            t1, state, 0xa6(166)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v11, t1, none, 1",
@@ -5680,7 +5656,7 @@
     "0f6ad2": {
         "instruction_count": 12,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "ADDI            t1, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, t1, none, 1",
@@ -5698,7 +5674,7 @@
     "0f6a0f": {
         "instruction_count": 13,
         "expected_asm": [
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "ADDI            t1, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, t1, none, 1",
@@ -6658,15 +6634,14 @@
         "disassembly": "cvtpi2pd xmm1, qword ptr [rdi]"
     },
     "660f2dd3": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "ADDI            ra, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
             "VSETIVLI        zero, 2, e32, mf2, tu, mu",
             "VFNCVT.X.F.W    v10, xmm3, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -6679,7 +6654,7 @@
         "disassembly": "cvtpd2pi mm2, xmm3"
     },
     "660f2d0f": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
@@ -6688,8 +6663,7 @@
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 2, e32, mf2, tu, mu",
             "VFNCVT.X.F.W    v9, v2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -6702,15 +6676,14 @@
         "disassembly": "cvtpd2pi mm1, xmmword ptr [rdi]"
     },
     "660f2cd3": {
-        "instruction_count": 15,
+        "instruction_count": 14,
         "expected_asm": [
             "ADDI            ra, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
             "VSETIVLI        zero, 2, e32, mf2, tu, mu",
             "VFNCVT.RTZ.X.F.W v10, xmm3, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",
@@ -6723,7 +6696,7 @@
         "disassembly": "cvttpd2pi mm2, xmm3"
     },
     "660f2c0f": {
-        "instruction_count": 17,
+        "instruction_count": 16,
         "expected_asm": [
             "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
@@ -6732,8 +6705,7 @@
             "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 2, e32, mf2, tu, mu",
             "VFNCVT.RTZ.X.F.W v9, v2, none",
-            "ADDIW           ra, zero, 0x1(1)",
-            "SLLI            ra, ra, 0x1f(31)",
+            "BSETI           ra, zero, 0x1f(31)",
             "VSETIVLI        zero, 2, e64, m1, tu, mu",
             "LUI             t1, 0x80000(524288)",
             "ADDIW           t1, t1, 0xffffffff(-1)",

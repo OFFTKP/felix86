@@ -371,7 +371,7 @@
             "VMV1R.V         v2, xmm3",
             "VSLIDEUP.VI     v2, xmm4, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         xmm3, v6, v7, none"
@@ -385,7 +385,7 @@
             "VMV1R.V         v2, xmm2",
             "VSLIDEUP.VI     v2, xmm2, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         xmm2, v6, v7, none"
@@ -402,7 +402,7 @@
             "VMV1R.V         v4, v1",
             "VSLIDEUP.VI     v2, v4, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         xmm1, v6, v7, none"
@@ -500,7 +500,7 @@
             "VMV1R.V         v2, xmm3",
             "VSLIDEUP.VI     v2, xmm4, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         xmm3, v6, v7, none"
@@ -514,7 +514,7 @@
             "VMV1R.V         v2, xmm2",
             "VSLIDEUP.VI     v2, xmm2, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         xmm2, v6, v7, none"
@@ -531,7 +531,7 @@
             "VMV1R.V         v4, v1",
             "VSLIDEUP.VI     v2, v4, 0x4(4), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         xmm1, v6, v7, none"
@@ -1081,7 +1081,7 @@
             "VMV1R.V         v2, v11",
             "VSLIDEUP.VI     v2, v12, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         v11, v6, v7, none"
@@ -1098,7 +1098,7 @@
             "VMV1R.V         v2, v10",
             "VSLIDEUP.VI     v2, v10, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         v10, v6, v7, none"
@@ -1117,7 +1117,7 @@
             "VMV1R.V         v4, v1",
             "VSLIDEUP.VI     v2, v4, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VSUB.VV         v9, v6, v7, none"
@@ -1240,7 +1240,7 @@
             "VMV1R.V         v2, v11",
             "VSLIDEUP.VI     v2, v12, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         v11, v6, v7, none"
@@ -1257,7 +1257,7 @@
             "VMV1R.V         v2, v10",
             "VSLIDEUP.VI     v2, v10, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         v10, v6, v7, none"
@@ -1276,7 +1276,7 @@
             "VMV1R.V         v4, v1",
             "VSLIDEUP.VI     v2, v4, 0x2(2), none",
             "VSETIVLI        zero, 4, e32, m1, tu, mu",
-            "ADDIW           ra, zero, 0x20(32)",
+            "BSETI           ra, zero, 0x5(5)",
             "VNSRL.WI        v6, v2, 0x0(0), none",
             "VNSRL.WX        v7, v2, ra, none",
             "VADD.VV         v9, v6, v7, none"
