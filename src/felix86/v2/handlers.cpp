@@ -19178,35 +19178,21 @@ FAST_HANDLE(VPMADDUBSW) {
 }
 
 static void VPINSR(Recompiler& rec, Assembler& as, ZydisDecodedOperand* operands, SEW sew, u8 imm) {
-    biscuit::Vec dst = rec.scratchVec();
+    biscuit::GPR value = operands[2].type == ZYDIS_OPERAND_TYPE_MEMORY ? rec.getGPR(&operands[2]) : rec.getGPR(&operands[2], X86_SIZE_QWORD);
+    biscuit::Vec dst = rec.getVec(&operands[0]);
     biscuit::Vec src = rec.getVec(&operands[1]);
-    as.VMV1R(dst, src);
-    biscuit::Vec src_vec;
+    rec.vzeroTopBits(dst, src);
 
     if (imm == 0) {
-        // If inserting to element 0 we can save some instructions
-        if (operands[2].type == ZYDIS_OPERAND_TYPE_MEMORY) {
-            biscuit::GPR address = rec.lea(&operands[2], false);
-            rec.readMemory(dst, address, operands[2].size);
-        } else {
-            biscuit::GPR reg = rec.getGPR(&operands[2], X86_SIZE_QWORD);
-            rec.setVectorState(sew, 1);
-            as.VMV_SX(dst, reg);
-        }
-        rec.setVec(&operands[0], dst);
+        rec.setVectorState(sew, 1);
+        as.VMV_SX(dst, value);
     } else {
-        if (operands[2].type == ZYDIS_OPERAND_TYPE_MEMORY) {
-            src_vec = rec.getVec(&operands[2]);
-        } else {
-            rec.setVectorState(sew, imm + 1);
-            src_vec = rec.scratchVec();
-            biscuit::GPR src = rec.getGPR(&operands[2], X86_SIZE_QWORD);
-            as.VMV_SX(src_vec, src);
-        }
+        biscuit::Vec temp = rec.scratchVec();
         rec.setVectorState(sew, imm + 1);
-        as.VSLIDEUP(dst, src_vec, imm);
-        rec.setVec(&operands[0], dst);
+        as.VMV_SX(temp, value);
+        as.VSLIDEUP(dst, temp, imm);
     }
+    rec.setVec(&operands[0], dst);
 }
 
 FAST_HANDLE(VPINSRB) {
