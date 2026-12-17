@@ -11078,110 +11078,102 @@
         "disassembly": "vpmovsxdq xmm1, qword ptr [rdi]"
     },
     "c4e36920c801": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 2, e8, m1, tu, mu",
-            "VMV.S.X         v3, rax",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e8, m1, tu, mu",
+            "VMV.S.X         v2, rax",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrb xmm1, xmm2, eax, 0x01"
     },
     "c4e369200f01": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 1, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
-            "VSETIVLI        zero, 2, e8, m1, tu, mu",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
+            "LBU             ra, rdi, 0x0(0)",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e8, m1, tu, mu",
+            "VMV.S.X         v2, ra",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrb xmm1, xmm2, byte ptr [rdi], 0x01"
     },
     "c5e9c4c801": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 2, e16, m1, tu, mu",
-            "VMV.S.X         v3, rax",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e16, m1, tu, mu",
+            "VMV.S.X         v2, rax",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrw xmm1, xmm2, eax, 0x01"
     },
     "c5e9c40f01": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 2, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
-            "VSETIVLI        zero, 2, e16, m1, tu, mu",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
+            "LHU             ra, rdi, 0x0(0)",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e16, m1, tu, mu",
+            "VMV.S.X         v2, ra",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrw xmm1, xmm2, word ptr [rdi], 0x01"
     },
     "c4e36922c801": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 2, e32, m1, tu, mu",
-            "VMV.S.X         v3, rax",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e32, m1, tu, mu",
+            "VMV.S.X         v2, rax",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrd xmm1, xmm2, eax, 0x01"
     },
     "c4e369220f01": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 4, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
-            "VSETIVLI        zero, 2, e32, m1, tu, mu",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
+            "LWU             ra, rdi, 0x0(0)",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e32, m1, tu, mu",
+            "VMV.S.X         v2, ra",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrd xmm1, xmm2, dword ptr [rdi], 0x01"
     },
     "c4e3e922c801": {
-        "instruction_count": 7,
+        "instruction_count": 6,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "VMV.S.X         v3, rax",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VMV.S.X         v2, rax",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrq xmm1, xmm2, rax, 0x01"
     },
     "c4e3e9220f01": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
-            "VMV1R.V         v2, xmm2",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VLE8.V          v3, rdi, none, 1",
-            "VSETIVLI        zero, 2, e64, m1, tu, mu",
-            "VSLIDEUP.VI     v2, v3, 0x1(1), none",
+            "LD              ra, rdi, 0x0(0)",
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
             "VMV.V.I         vmask, 0xfffffffc(-4)",
-            "VMERGE.VIM      xmm1, v2, 0x0(0)"
+            "VMERGE.VIM      xmm1, xmm2, 0x0(0)",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VMV.S.X         v2, ra",
+            "VSLIDEUP.VI     xmm1, v2, 0x1(1), none"
         ],
         "disassembly": "vpinsrq xmm1, xmm2, qword ptr [rdi], 0x01"
     },
