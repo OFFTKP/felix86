@@ -2726,23 +2726,23 @@
         "instruction_count": 6,
         "expected_asm": [
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm3",
-            "VSLIDEUP.VI     v2, xmm4, 0x8(8), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VNCLIPU.WI      xmm3, v4, 0x0(0), none"
+            "VMV1R.V         v3, xmm3",
+            "VSLIDEUP.VI     v3, xmm4, 0x8(8), none",
+            "VMAX.VX         v3, v3, zero, none",
+            "VSETIVLI        zero, 16, e8, mf2, tu, mu",
+            "VNCLIPU.WI      xmm3, v3, 0x0(0), none"
         ],
         "disassembly": "packuswb xmm3, xmm4"
     },
     "660f67d2": {
         "instruction_count": 6,
         "expected_asm": [
-            "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x8(8), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VNCLIPU.WI      xmm2, v4, 0x0(0), none"
+            "VSETIVLI        zero, 8, e16, m1, tu, mu",
+            "VMAX.VX         v3, xmm2, zero, none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIPU.WI      v3, v3, 0x0(0), none",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VRGATHER.VI     xmm2, v3, 0x0(0), none"
         ],
         "disassembly": "packuswb xmm2, xmm2"
     },
@@ -2750,12 +2750,12 @@
         "instruction_count": 8,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v6, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm1",
-            "VSLIDEUP.VI     v2, v6, 0x8(8), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
+            "VMV1R.V         v4, xmm1",
+            "VSLIDEUP.VI     v4, v2, 0x8(8), none",
+            "VMAX.VX         v4, v4, zero, none",
+            "VSETIVLI        zero, 16, e8, mf2, tu, mu",
             "VNCLIPU.WI      xmm1, v4, 0x0(0), none"
         ],
         "disassembly": "packuswb xmm1, [rdi]"
@@ -2764,23 +2764,23 @@
         "instruction_count": 6,
         "expected_asm": [
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
-            "VMV1R.V         v2, xmm3",
-            "VSLIDEUP.VI     v2, xmm4, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VNCLIPU.WI      xmm3, v4, 0x0(0), none"
+            "VMV1R.V         v3, xmm3",
+            "VSLIDEUP.VI     v3, xmm4, 0x4(4), none",
+            "VMAX.VX         v3, v3, zero, none",
+            "VSETIVLI        zero, 8, e16, mf2, tu, mu",
+            "VNCLIPU.WI      xmm3, v3, 0x0(0), none"
         ],
         "disassembly": "packusdw xmm3, xmm4"
     },
     "660f382bd2": {
         "instruction_count": 6,
         "expected_asm": [
-            "VSETIVLI        zero, 8, e32, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VNCLIPU.WI      xmm2, v4, 0x0(0), none"
+            "VSETIVLI        zero, 4, e32, m1, tu, mu",
+            "VMAX.VX         v3, xmm2, zero, none",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIPU.WI      v3, v3, 0x0(0), none",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VRGATHER.VI     xmm2, v3, 0x0(0), none"
         ],
         "disassembly": "packusdw xmm2, xmm2"
     },
@@ -2788,12 +2788,12 @@
         "instruction_count": 8,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v6, rdi, none, 1",
+            "VLE8.V          v2, rdi, none, 1",
             "VSETIVLI        zero, 8, e32, m1, tu, mu",
-            "VMV1R.V         v2, xmm1",
-            "VSLIDEUP.VI     v2, v6, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
+            "VMV1R.V         v4, xmm1",
+            "VSLIDEUP.VI     v4, v2, 0x4(4), none",
+            "VMAX.VX         v4, v4, zero, none",
+            "VSETIVLI        zero, 8, e16, mf2, tu, mu",
             "VNCLIPU.WI      xmm1, v4, 0x0(0), none"
         ],
         "disassembly": "packusdw xmm1, [rdi]"
@@ -2801,22 +2801,21 @@
     "660f63dc": {
         "instruction_count": 5,
         "expected_asm": [
-            "VSETVLI         ra, zero, e8, m1, tu, mu",
-            "VMV1R.V         v2, xmm3",
-            "VSLIDEUP.VI     v2, xmm4, 0x10(16), none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIP.WI       v2, xmm4, 0x0(0), none",
+            "VNCLIP.WI       xmm3, xmm3, 0x0(0), none",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VNCLIP.WI       xmm3, v2, 0x0(0), none"
+            "VSLIDEUP.VI     xmm3, v2, 0x8(8), none"
         ],
         "disassembly": "packsswb xmm3, xmm4"
     },
     "660f63d2": {
-        "instruction_count": 5,
+        "instruction_count": 4,
         "expected_asm": [
-            "VSETVLI         ra, zero, e8, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x10(16), none",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VNCLIP.WI       xmm2, v2, 0x0(0), none"
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIP.WI       v3, xmm2, 0x0(0), none",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VRGATHER.VI     xmm2, v3, 0x0(0), none"
         ],
         "disassembly": "packsswb xmm2, xmm2"
     },
@@ -2824,34 +2823,33 @@
         "instruction_count": 7,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v4, rdi, none, 1",
-            "VSETVLI         ra, zero, e8, m1, tu, mu",
-            "VMV1R.V         v2, xmm1",
-            "VSLIDEUP.VI     v2, v4, 0x10(16), none",
+            "VLE8.V          v2, rdi, none, 1",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIP.WI       v3, v2, 0x0(0), none",
+            "VNCLIP.WI       xmm1, xmm1, 0x0(0), none",
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VNCLIP.WI       xmm1, v2, 0x0(0), none"
+            "VSLIDEUP.VI     xmm1, v3, 0x8(8), none"
         ],
         "disassembly": "packsswb xmm1, [rdi]"
     },
     "660f6bdc": {
         "instruction_count": 5,
         "expected_asm": [
-            "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm3",
-            "VSLIDEUP.VI     v2, xmm4, 0x8(8), none",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIP.WI       v2, xmm4, 0x0(0), none",
+            "VNCLIP.WI       xmm3, xmm3, 0x0(0), none",
             "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VNCLIP.WI       xmm3, v2, 0x0(0), none"
+            "VSLIDEUP.VI     xmm3, v2, 0x4(4), none"
         ],
         "disassembly": "packssdw xmm3, xmm4"
     },
     "660f6bd2": {
-        "instruction_count": 5,
+        "instruction_count": 4,
         "expected_asm": [
-            "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x8(8), none",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VNCLIP.WI       xmm2, v2, 0x0(0), none"
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIP.WI       v3, xmm2, 0x0(0), none",
+            "VSETIVLI        zero, 2, e64, m1, tu, mu",
+            "VRGATHER.VI     xmm2, v3, 0x0(0), none"
         ],
         "disassembly": "packssdw xmm2, xmm2"
     },
@@ -2859,12 +2857,12 @@
         "instruction_count": 7,
         "expected_asm": [
             "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VLE8.V          v4, rdi, none, 1",
-            "VSETIVLI        zero, 16, e16, m1, tu, mu",
-            "VMV1R.V         v2, xmm1",
-            "VSLIDEUP.VI     v2, v4, 0x8(8), none",
+            "VLE8.V          v2, rdi, none, 1",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIP.WI       v3, v2, 0x0(0), none",
+            "VNCLIP.WI       xmm1, xmm1, 0x0(0), none",
             "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VNCLIP.WI       xmm1, v2, 0x0(0), none"
+            "VSLIDEUP.VI     xmm1, v3, 0x4(4), none"
         ],
         "disassembly": "packssdw xmm1, [rdi]"
     },
@@ -5221,7 +5219,7 @@
         "disassembly": "pminsw mm1, [rdi]"
     },
     "0f67dc": {
-        "instruction_count": 11,
+        "instruction_count": 10,
         "expected_asm": [
             "ADDI            ra, state, 0xa6(166)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
@@ -5229,11 +5227,10 @@
             "ADDI            ra, state, 0xb0(176)",
             "VLE64.V         v12, ra, none, 1",
             "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v11",
-            "VSLIDEUP.VI     v2, v12, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIPU.WI      v11, v4, 0x0(0), none"
+            "VSLIDEUP.VI     v11, v12, 0x4(4), none",
+            "VMAX.VX         v11, v11, zero, none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIPU.WI      v11, v11, 0x0(0), none"
         ],
         "disassembly": "packuswb mm3, mm4"
     },
@@ -5243,118 +5240,111 @@
             "ADDI            ra, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v10",
-            "VSLIDEUP.VI     v2, v10, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIPU.WI      v10, v4, 0x0(0), none"
+            "VSETIVLI        zero, 4, e16, m1, tu, mu",
+            "VMAX.VX         v3, v10, zero, none",
+            "VSETIVLI        zero, 4, e8, mf2, tu, mu",
+            "VNCLIPU.WI      v3, v3, 0x0(0), none",
+            "VSETIVLI        zero, 2, e32, m1, tu, mu",
+            "VRGATHER.VI     v10, v3, 0x0(0), none"
         ],
         "disassembly": "packuswb mm2, mm2"
     },
     "0f670f": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, ra, none, 1",
-            "VLE64.V         v6, rdi, none, 1",
+            "VLE64.V         v2, rdi, none, 1",
             "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v9",
-            "VSLIDEUP.VI     v2, v6, 0x4(4), none",
-            "VMAX.VX         v4, v2, zero, none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIPU.WI      v9, v4, 0x0(0), none"
+            "VSLIDEUP.VI     v9, v2, 0x4(4), none",
+            "VMAX.VX         v9, v9, zero, none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIPU.WI      v9, v9, 0x0(0), none"
         ],
         "disassembly": "packuswb mm1, [rdi]"
     },
     "0f63dc": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "ADDI            ra, state, 0xa6(166)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v11, ra, none, 1",
             "ADDI            ra, state, 0xb0(176)",
             "VLE64.V         v12, ra, none, 1",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VMV1R.V         v2, v11",
-            "VSLIDEUP.VI     v2, v12, 0x8(8), none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIP.WI       v11, v2, 0x0(0), none"
+            "VSETIVLI        zero, 8, e16, m1, tu, mu",
+            "VSLIDEUP.VI     v11, v12, 0x4(4), none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIP.WI       v11, v11, 0x0(0), none"
         ],
         "disassembly": "packsswb mm3, mm4"
     },
     "0f63d2": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "ADDI            ra, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VMV1R.V         v2, v10",
-            "VSLIDEUP.VI     v2, v10, 0x8(8), none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIP.WI       v10, v2, 0x0(0), none"
+            "VSETIVLI        zero, 4, e8, mf2, tu, mu",
+            "VNCLIP.WI       v3, v10, 0x0(0), none",
+            "VSETIVLI        zero, 2, e32, m1, tu, mu",
+            "VRGATHER.VI     v10, v3, 0x0(0), none"
         ],
         "disassembly": "packsswb mm2, mm2"
     },
     "0f630f": {
-        "instruction_count": 9,
+        "instruction_count": 8,
         "expected_asm": [
             "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, ra, none, 1",
-            "VLE64.V         v4, rdi, none, 1",
-            "VSETIVLI        zero, 16, e8, m1, tu, mu",
-            "VMV1R.V         v2, v9",
-            "VSLIDEUP.VI     v2, v4, 0x8(8), none",
-            "VSETIVLI        zero, 8, e8, m1, tu, mu",
-            "VNCLIP.WI       v9, v2, 0x0(0), none"
+            "VLE64.V         v2, rdi, none, 1",
+            "VSETIVLI        zero, 8, e16, m1, tu, mu",
+            "VSLIDEUP.VI     v9, v2, 0x4(4), none",
+            "VSETIVLI        zero, 8, e8, mf2, tu, mu",
+            "VNCLIP.WI       v9, v9, 0x0(0), none"
         ],
         "disassembly": "packsswb mm1, [rdi]"
     },
     "0f6bdc": {
-        "instruction_count": 10,
+        "instruction_count": 9,
         "expected_asm": [
             "ADDI            ra, state, 0xa6(166)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v11, ra, none, 1",
             "ADDI            ra, state, 0xb0(176)",
             "VLE64.V         v12, ra, none, 1",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v11",
-            "VSLIDEUP.VI     v2, v12, 0x4(4), none",
-            "VSETIVLI        zero, 4, e16, m1, tu, mu",
-            "VNCLIP.WI       v11, v2, 0x0(0), none"
+            "VSETIVLI        zero, 4, e32, m1, tu, mu",
+            "VSLIDEUP.VI     v11, v12, 0x2(2), none",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIP.WI       v11, v11, 0x0(0), none"
         ],
         "disassembly": "packssdw mm3, mm4"
     },
     "0f6bd2": {
-        "instruction_count": 8,
+        "instruction_count": 7,
         "expected_asm": [
             "ADDI            ra, state, 0x9c(156)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v10, ra, none, 1",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v10",
-            "VSLIDEUP.VI     v2, v10, 0x4(4), none",
-            "VSETIVLI        zero, 4, e16, m1, tu, mu",
-            "VNCLIP.WI       v10, v2, 0x0(0), none"
+            "VSETIVLI        zero, 2, e16, mf2, tu, mu",
+            "VNCLIP.WI       v3, v10, 0x0(0), none",
+            "VSETIVLI        zero, 2, e32, m1, tu, mu",
+            "VRGATHER.VI     v10, v3, 0x0(0), none"
         ],
         "disassembly": "packssdw mm2, mm2"
     },
     "0f6b0f": {
-        "instruction_count": 9,
+        "instruction_count": 8,
         "expected_asm": [
             "ADDI            ra, state, 0x92(146)",
             "VSETIVLI        zero, 1, e64, m1, tu, mu",
             "VLE64.V         v9, ra, none, 1",
-            "VLE64.V         v4, rdi, none, 1",
-            "VSETIVLI        zero, 8, e16, m1, tu, mu",
-            "VMV1R.V         v2, v9",
-            "VSLIDEUP.VI     v2, v4, 0x4(4), none",
-            "VSETIVLI        zero, 4, e16, m1, tu, mu",
-            "VNCLIP.WI       v9, v2, 0x0(0), none"
+            "VLE64.V         v2, rdi, none, 1",
+            "VSETIVLI        zero, 4, e32, m1, tu, mu",
+            "VSLIDEUP.VI     v9, v2, 0x2(2), none",
+            "VSETIVLI        zero, 4, e16, mf2, tu, mu",
+            "VNCLIP.WI       v9, v9, 0x0(0), none"
         ],
         "disassembly": "packssdw mm1, [rdi]"
     },
