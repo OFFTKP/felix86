@@ -11366,56 +11366,53 @@ FAST_HANDLE(HSUBPD) {
     rec.v0Modified();
 }
 
+static void HorizontalPS(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, bool subtract) {
+    bool is_avx = instruction.operand_count == 3;
+    bool is_ymm = operands[0].size == 256;
+    ZydisDecodedOperand* first = &operands[is_avx ? 1 : 0];
+    ZydisDecodedOperand* second = first + 1;
+    bool same = second->type == ZYDIS_OPERAND_TYPE_REGISTER && first->reg.value == second->reg.value;
+    biscuit::Vec src1 = rec.getVec(first);
+    biscuit::Vec src2 = same ? src1 : rec.getVec(second);
+    biscuit::Vec even_indices = rec.scratchVec();
+    biscuit::Vec odd_indices = rec.scratchVec();
+    biscuit::Vec evens = rec.scratchVec();
+    biscuit::Vec odds = rec.scratchVec();
+    biscuit::Vec dst = is_avx && !is_ymm ? evens : rec.getVec(&operands[0]);
+    biscuit::GPR address = rec.scratch();
+
+    rec.setVectorState(SEW::E32, is_ymm ? 8 : 4, is_ymm || Extensions::VLEN < 256 ? LMUL::M1 : LMUL::MF2);
+    if (!same && is_ymm) {
+        rec.vsplat(v0, 0b11001100);
+        rec.v0Modified();
+    } else if (!same) {
+        rec.vloadTopBitsMask();
+    }
+    as.LD(address, offsetof(felix86_frame, vector_constants), sp);
+    as.ADDI(address, address, offsetof(VectorConstants, horizontal_indices));
+    as.VLE32(even_indices, address);
+    as.ADDI(address, address, sizeof(VectorConstants::horizontal_indices[0]));
+    as.VLE32(odd_indices, address);
+    as.VRGATHER(evens, src1, even_indices);
+    as.VRGATHER(odds, src1, odd_indices);
+    if (!same) {
+        as.VRGATHER(evens, src2, even_indices, VecMask::Yes);
+        as.VRGATHER(odds, src2, odd_indices, VecMask::Yes);
+    }
+    if (subtract) {
+        as.VFSUB(dst, evens, odds);
+    } else {
+        as.VFADD(dst, evens, odds);
+    }
+    rec.setVec(&operands[0], dst);
+}
+
 FAST_HANDLE(HADDPS) {
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    biscuit::Vec dst_down = rec.scratchVec();
-    biscuit::Vec src_down = rec.scratchVec();
-    biscuit::Vec result1 = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec compress1 = rec.scratchVec();
-    biscuit::Vec compress2 = rec.scratchVec();
-
-    rec.setVectorState(SEW::E32, 4);
-    as.VSLIDEDOWN(dst_down, dst, 1);
-    as.VSLIDEDOWN(src_down, src, 1);
-    as.VFADD(result1, dst, dst_down);
-    as.VFADD(result2, src, src_down);
-    // result1 and result2 have the elements we need in the 0th and 2nd position
-    as.VMV(v0, 0b0101);
-    as.VCOMPRESS(compress1, result1, v0);
-    as.VCOMPRESS(compress2, result2, v0);
-    as.VSLIDEUP(compress1, compress2, 2);
-
-    rec.setVec(&operands[0], compress1);
-    rec.v0Modified();
+    HorizontalPS(rec, as, instruction, operands, false);
 }
 
 FAST_HANDLE(HSUBPS) {
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-
-    biscuit::Vec dst_down = rec.scratchVec();
-    biscuit::Vec src_down = rec.scratchVec();
-    biscuit::Vec result1 = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec compress1 = rec.scratchVec();
-    biscuit::Vec compress2 = rec.scratchVec();
-
-    rec.setVectorState(SEW::E32, 4);
-    as.VSLIDEDOWN(dst_down, dst, 1);
-    as.VSLIDEDOWN(src_down, src, 1);
-    as.VFSUB(result1, dst, dst_down);
-    as.VFSUB(result2, src, src_down);
-    // result1 and result2 have the elements we need in the 0th and 2nd position
-    as.VMV(v0, 0b0101);
-    as.VCOMPRESS(compress1, result1, v0);
-    as.VCOMPRESS(compress2, result2, v0);
-    as.VSLIDEUP(compress1, compress2, 2);
-
-    rec.setVec(&operands[0], compress1);
-    rec.v0Modified();
+    HorizontalPS(rec, as, instruction, operands, true);
 }
 
 FAST_HANDLE(LDDQU) {
@@ -17102,49 +17099,7 @@ FAST_HANDLE(VPMINSD) {
 }
 
 FAST_HANDLE(VHSUBPS) {
-    biscuit::Vec final = rec.scratchVec();
-    biscuit::Vec result1 = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    biscuit::Vec src1_slide = rec.scratchVec();
-    biscuit::Vec src2_slide = rec.scratchVec();
-    rec.setVectorState(SEW::E32, 8);
-    as.VSLIDEDOWN(src1_slide, src1, 1);
-    as.VSLIDEDOWN(src2_slide, src2, 1);
-    as.VFSUB(result1, src1, src1_slide);
-    as.VFSUB(result2, src2, src2_slide);
-
-    // TODO: Literal pool
-    Label after;
-    struct Iota {
-        u32 data[8];
-    };
-    Iota data;
-    data.data[0] = 0;
-    data.data[1] = 2;
-    data.data[2] = 0;
-    data.data[3] = 2;
-    data.data[4] = 4;
-    data.data[5] = 6;
-    data.data[6] = 4;
-    data.data[7] = 6;
-    Literal<Iota> iota(data);
-    as.J(&after);
-    as.Place(&iota);
-    as.Bind(&after);
-
-    biscuit::GPR address = rec.scratch();
-    as.LILiteral(address, &iota);
-    as.VLE32(iota_vec, address);
-    as.VRGATHER(src1_slide, result1, iota_vec);
-    as.VRGATHER(src2_slide, result2, iota_vec);
-    rec.vsplat(v0, 0b11001100);
-    rec.v0Modified();
-    as.VMERGE(final, src1_slide, src2_slide);
-
-    rec.setVec(&operands[0], final);
+    HorizontalPS(rec, as, instruction, operands, true);
 }
 
 FAST_HANDLE(VHSUBPD) {
@@ -17167,49 +17122,7 @@ FAST_HANDLE(VHSUBPD) {
 }
 
 FAST_HANDLE(VHADDPS) {
-    biscuit::Vec final = rec.scratchVec();
-    biscuit::Vec result1 = rec.scratchVec();
-    biscuit::Vec result2 = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    biscuit::Vec src1_slide = rec.scratchVec();
-    biscuit::Vec src2_slide = rec.scratchVec();
-    rec.setVectorState(SEW::E32, 8);
-    as.VSLIDEDOWN(src1_slide, src1, 1);
-    as.VSLIDEDOWN(src2_slide, src2, 1);
-    as.VFADD(result1, src1, src1_slide);
-    as.VFADD(result2, src2, src2_slide);
-
-    // TODO: Literal pool
-    Label after;
-    struct Iota {
-        u32 data[8];
-    };
-    Iota data;
-    data.data[0] = 0;
-    data.data[1] = 2;
-    data.data[2] = 0;
-    data.data[3] = 2;
-    data.data[4] = 4;
-    data.data[5] = 6;
-    data.data[6] = 4;
-    data.data[7] = 6;
-    Literal<Iota> iota(data);
-    as.J(&after);
-    as.Place(&iota);
-    as.Bind(&after);
-
-    biscuit::GPR address = rec.scratch();
-    as.LILiteral(address, &iota);
-    as.VLE32(iota_vec, address);
-    as.VRGATHER(src1_slide, result1, iota_vec);
-    as.VRGATHER(src2_slide, result2, iota_vec);
-    rec.vsplat(v0, 0b11001100);
-    rec.v0Modified();
-    as.VMERGE(final, src1_slide, src2_slide);
-
-    rec.setVec(&operands[0], final);
+    HorizontalPS(rec, as, instruction, operands, false);
 }
 
 FAST_HANDLE(VHADDPD) {

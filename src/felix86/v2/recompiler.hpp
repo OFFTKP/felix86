@@ -558,6 +558,8 @@ struct Recompiler {
 
     void vsplat(biscuit::Vec vec, u64 imm);
 
+    void vloadTopBitsMask();
+
     void vzeroTopBits(biscuit::Vec dst, biscuit::Vec src);
 
     void v0Modified() {
