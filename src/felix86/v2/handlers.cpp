@@ -7689,77 +7689,98 @@ FAST_HANDLE(NEG) {
 // rst removes negative numbers by performing a max against 0 using vmax then clips the resulting unsigned value into the destination
 // using vnclipu can be used if setting vxsat value for negative numbers is not required. A vsetvli is required inbetween these two
 // instructions to change SEW.
-FAST_HANDLE(PACKUSWB) {
-    bool is_mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
+static void PACK(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, bool is_unsigned) {
+    bool vex = HAS_VEX;
+    bool ymm = vex && instruction.raw.vex.L;
+    bool mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
+    SEW wide = (SEW)((u32)sew + 1);
+    int bits = 8 << (u32)sew;
+    int elems = operands[0].size / bits;
+    int half = elems / 2;
     biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
+    biscuit::Vec src1 = rec.getVec(&operands[vex ? 1 : 0]);
+    biscuit::Vec src2 = rec.getVec(&operands[vex ? 2 : 1]);
+    bool same = src1 == src2;
+    biscuit::Vec high = rec.scratchVec();
+    biscuit::Vec low = vex || same ? rec.scratchVec() : dst;
+    auto clip = [&](biscuit::Vec result, biscuit::Vec source) {
+        if (is_unsigned) {
+            as.VNCLIPU(result, source, 0);
+        } else {
+            as.VNCLIP(result, source, 0);
+        }
+    };
 
-    rec.setVectorState(SEW::E16, is_mmx ? 8 : 16, Extensions::VLEN >= 256 ? LMUL::M1 : LMUL::M2);
-    as.VMV1R(temp, dst); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 256 || is_mmx) {
-        as.VSLIDEUP(temp, src, is_mmx ? 4 : 8);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src);
+    if (vex && !ymm && !same) {
+        rec.setVectorState(wide, elems);
+        as.VMV1R(low, src1);
+        as.VSLIDEUP(low, src2, half);
+        if (is_unsigned) {
+            as.VMAX(low, low, x0);
+        }
+        as.VMV(dst, 0);
+        rec.setVectorState(sew, elems, LMUL::MF2);
+        clip(dst, low);
+        rec.setVec(&operands[0], dst);
+        return;
     }
-    as.VMAX(temp2, temp, x0);
-    rec.setVectorState(SEW::E8, is_mmx ? 8 : 16);
-    as.VNCLIPU(dst, temp2, 0);
+
+    if (is_unsigned) {
+        rec.setVectorState(wide, half);
+        if (!same) {
+            as.VMAX(high, src2, x0);
+            src2 = high;
+        }
+        as.VMAX(low, src1, x0);
+        src1 = low;
+    }
+    rec.setVectorState(sew, half, LMUL::MF2);
+    if (!same) {
+        clip(high, src2);
+    }
+    clip(low, src1);
+
+    if (ymm && same) {
+        rec.setVectorState(SEW::E64, 4);
+        rec.vloadTopBitsMask();
+        as.VRGATHER(dst, low, 0);
+        as.VRGATHER(dst, low, 1, VecMask::Yes);
+    } else if (ymm) {
+        biscuit::GPR indices = rec.scratch();
+        biscuit::Vec indices_vec = rec.scratchVec();
+        as.LI(indices, 0x0001'0001'0000'0000ull);
+        rec.setVectorState(SEW::E64, 4);
+        as.VMV_SX(indices_vec, indices);
+        as.VMV(v0, 0b0101);
+        rec.v0Modified();
+        as.VRGATHEREI16(dst, high, indices_vec);
+        as.VRGATHEREI16(dst, low, indices_vec, VecMask::Yes);
+    } else if (same) {
+        biscuit::Vec result = vex ? high : dst;
+        rec.setVectorState(mmx ? SEW::E32 : SEW::E64, vex ? 4 : 2);
+        as.VRGATHER(result, low, 0);
+        dst = result;
+    } else {
+        rec.setVectorState(sew, elems);
+        as.VSLIDEUP(dst, high, half);
+    }
     rec.setVec(&operands[0], dst);
+}
+
+FAST_HANDLE(PACKUSWB) {
+    PACK(rec, as, instruction, operands, SEW::E8, true);
 }
 
 FAST_HANDLE(PACKUSDW) {
-    bool is_mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec temp2 = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    rec.setVectorState(SEW::E32, is_mmx ? 4 : 8, Extensions::VLEN >= 256 ? LMUL::M1 : LMUL::M2);
-    as.VMV1R(temp, dst); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 256 || is_mmx) {
-        as.VSLIDEUP(temp, src, is_mmx ? 2 : 4);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src);
-    }
-    as.VMAX(temp2, temp, x0);
-    rec.setVectorState(SEW::E16, is_mmx ? 4 : 8);
-    as.VNCLIPU(dst, temp2, 0);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E16, true);
 }
 
 FAST_HANDLE(PACKSSWB) {
-    bool is_mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    rec.setVectorState(SEW::E8, is_mmx ? 16 : 32, Extensions::VLEN >= 256 ? LMUL::M1 : LMUL::M2);
-    as.VMV1R(temp, dst); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 256 || is_mmx) {
-        as.VSLIDEUP(temp, src, is_mmx ? 8 : 16);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src);
-    }
-    rec.setVectorState(SEW::E8, is_mmx ? 8 : 16);
-    as.VNCLIP(dst, temp, 0);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E8, false);
 }
 
 FAST_HANDLE(PACKSSDW) {
-    bool is_mmx = operands[0].reg.value >= ZYDIS_REGISTER_MM0 && operands[0].reg.value <= ZYDIS_REGISTER_MM7;
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec dst = rec.getVec(&operands[0]);
-    biscuit::Vec src = rec.getVec(&operands[1]);
-    rec.setVectorState(SEW::E16, is_mmx ? 8 : 16, Extensions::VLEN >= 256 ? LMUL::M1 : LMUL::M2);
-    as.VMV1R(temp, dst); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 256 || is_mmx) {
-        as.VSLIDEUP(temp, src, is_mmx ? 4 : 8);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src);
-    }
-    rec.setVectorState(SEW::E16, is_mmx ? 4 : 8);
-    as.VNCLIP(dst, temp, 0);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E16, false);
 }
 
 static void ROUND(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, u8 vlen) {
@@ -16736,111 +16757,19 @@ FAST_HANDLE(VPSHUFHW) {
 }
 
 FAST_HANDLE(VPACKUSWB) {
-    biscuit::GPR iota = rec.scratch();
-    as.LI(iota, 0 | (2 << 16) | (1ull << 32) | (3ull << 48));
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    as.VMV1R(temp, src1); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 512) {
-        rec.setVectorState(SEW::E64, 8);
-        as.VSLIDEUP(temp, src2, 4);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src2);
-    }
-    biscuit::GPR scratch = rec.scratch();
-    as.VSETVLI(scratch, x0, SEW::E16, Extensions::VLEN == 256 ? LMUL::M2 : LMUL::M1);
-    as.VMAX(temp, temp, x0);
-    as.VSETVLI(scratch, x0, SEW::E8); // TODO: mode in setVectorState that accepts 0 and does this
-    as.VNCLIPU(result, temp, 0);
-    rec.resetVectorState();
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_SX(iota_vec, iota);
-    as.VRGATHEREI16(dst, result, iota_vec);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E8, true);
 }
 
 FAST_HANDLE(VPACKUSDW) {
-    biscuit::GPR iota = rec.scratch();
-    as.LI(iota, 0 | (2 << 16) | (1ull << 32) | (3ull << 48));
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    as.VMV1R(temp, src1); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 512) {
-        rec.setVectorState(SEW::E64, 8);
-        as.VSLIDEUP(temp, src2, 4);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src2);
-    }
-    rec.setVectorState(SEW::E32, 16, Extensions::VLEN == 256 ? LMUL::M2 : LMUL::M1);
-    as.VMAX(temp, temp, x0);
-    rec.setVectorState(SEW::E16, 16);
-    as.VNCLIPU(result, temp, 0);
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_SX(iota_vec, iota);
-    as.VRGATHEREI16(dst, result, iota_vec);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E16, true);
 }
 
 FAST_HANDLE(VPACKSSWB) {
-    biscuit::GPR iota = rec.scratch();
-    as.LI(iota, 0 | (2 << 16) | (1ull << 32) | (3ull << 48));
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    as.VMV1R(temp, src1); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 512) {
-        rec.setVectorState(SEW::E64, 8);
-        as.VSLIDEUP(temp, src2, 4);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src2);
-    }
-    biscuit::GPR scratch = rec.scratch();
-    as.VSETVLI(scratch, x0, SEW::E8); // TODO: mode in setVectorState that accepts 0 and does this
-    as.VNCLIP(result, temp, 0);
-    rec.resetVectorState();
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_SX(iota_vec, iota);
-    as.VRGATHEREI16(dst, result, iota_vec);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E8, false);
 }
 
 FAST_HANDLE(VPACKSSDW) {
-    biscuit::GPR iota = rec.scratch();
-    as.LI(iota, 0 | (2 << 16) | (1ull << 32) | (3ull << 48));
-    biscuit::Vec temp = rec.scratchVecM2();
-    biscuit::Vec result = rec.scratchVec();
-    biscuit::Vec iota_vec = rec.scratchVec();
-    bool is_xmms = !instruction.raw.vex.L;
-    biscuit::Vec dst = is_xmms ? rec.scratchVec() : rec.getVec(&operands[0]);
-    biscuit::Vec src1 = rec.getVec(&operands[1]);
-    biscuit::Vec src2 = rec.getVec(&operands[2]);
-    as.VMV1R(temp, src1); // TODO: can be optimized away by sliding in dst if dst == src and signal rewrite
-    if (Extensions::VLEN >= 512) {
-        rec.setVectorState(SEW::E64, 8);
-        as.VSLIDEUP(temp, src2, 4);
-    } else {
-        as.VMV1R(biscuit::Vec(temp.Index() + 1), src2);
-    }
-    rec.setVectorState(SEW::E16, 16);
-    as.VNCLIP(result, temp, 0);
-    rec.setVectorState(SEW::E64, 4);
-    as.VMV_SX(iota_vec, iota);
-    as.VRGATHEREI16(dst, result, iota_vec);
-    rec.setVec(&operands[0], dst);
+    PACK(rec, as, instruction, operands, SEW::E16, false);
 }
 
 static void VPCMPEQ(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands, SEW sew, u8 vlen) {
