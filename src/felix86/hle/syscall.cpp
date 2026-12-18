@@ -98,6 +98,175 @@ long interruptible_syscall(long nr, u64 arg1, u64 arg2, u64 arg3, u64 arg4, u64 
 
 #define INTERRUPTIBLE_SYSCALL(name, ...) (interruptible_syscall(x64_to_riscv(felix86_x86_64_##name), ##__VA_ARGS__))
 
+static ssize_t host_result(long result) {
+    return result == -1 ? -errno : result;
+}
+
+static ssize_t read_guest_wait_mask(u64 mask, u64 size, const u64** out) {
+    *out = nullptr;
+    if (!mask) {
+        return 0;
+    }
+
+    if (size != sizeof(u64)) {
+        return -EINVAL;
+    }
+
+    if (!felix86_address_check((void*)mask)) {
+        return -EFAULT;
+    }
+
+    *out = (const u64*)mask;
+    return 0;
+}
+
+template <typename F>
+static ssize_t wait_with_guest_mask(ThreadState* state, const u64* guest_mask, F&& host_wait) {
+    // If a signal happens during sigsuspend we need to defer it and activate the fault page
+    // The signal needs to be set in effective_deferred_signals accordingly, so we need to temporarily change the mask
+    sigset_t old_mask = state->signal_mask;
+    sigset_t wait_mask = old_mask;
+    if (guest_mask) {
+        wait_mask.__val[0] = *guest_mask;
+        sigdelset(&wait_mask, SIGKILL);
+        sigdelset(&wait_mask, SIGSTOP);
+    }
+    u64 host_wait_mask = wait_mask.__val[0] & Signals::hostSignalMask()->__val[0];
+
+    u64 full = -1ull;
+    u64 old_host_mask = 0;
+    ASSERT(syscall(SYS_rt_sigprocmask, SIG_BLOCK, &full, &old_host_mask, sizeof(u64)) == 0);
+
+    state->signal_mask.__val[0] = wait_mask.__val[0];
+    state->effective_deferred_signals |= state->deferred_signals & ~wait_mask.__val[0];
+
+    ssize_t result = -EINTR;
+    while (!state->effective_deferred_signals) {
+        result = host_wait(&host_wait_mask);
+        if (result != -EINTR) {
+            break;
+        }
+    }
+
+    if (result == -EINTR) {
+        state->ArmSafepoint();
+        if (guest_mask) {
+            state->saved_signal_mask = old_mask;
+            state->restore_saved_signal_mask = true;
+            ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_wait_mask, nullptr, sizeof(u64)) == 0);
+        } else {
+            ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old_host_mask, nullptr, sizeof(u64)) == 0);
+        }
+        // Will set RAX to EINTR and the actual signal will be handled in the safepoint after the syscall
+        return result;
+    } else {
+        if (guest_mask) {
+            state->signal_mask = old_mask;
+            state->effective_deferred_signals = state->deferred_signals & ~old_mask.__val[0];
+            if (state->effective_deferred_signals) {
+                state->ArmSafepoint();
+            } else {
+                state->DisarmSafepoint();
+            }
+        }
+        ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old_host_mask, nullptr, sizeof(u64)) == 0);
+        return result;
+    }
+}
+
+static ssize_t guest_poll(ThreadState* state, u64 fds, u64 nfds, int timeout_ms) {
+    timespec timeout;
+    timespec* timeout_ptr = nullptr;
+    if (timeout_ms >= 0) {
+        timeout.tv_sec = timeout_ms / 1000;
+        timeout.tv_nsec = (timeout_ms % 1000) * 1000000l;
+        timeout_ptr = &timeout;
+    }
+
+    return wait_with_guest_mask(state, nullptr,
+                                [&](const u64* host_mask) { return host_result(SYSCALL(ppoll, fds, nfds, timeout_ptr, host_mask, sizeof(u64))); });
+}
+
+static ssize_t guest_epoll_wait(ThreadState* state, bool pwait2, u64 epfd, u64 events, u64 maxevents, u64 timeout, const u64* guest_mask) {
+    int max_events = INT_MAX / sizeof(x86_epoll_event);
+    if ((int)maxevents <= 0 || (int)maxevents > max_events) {
+        return -EINVAL;
+    }
+
+    std::unique_ptr<epoll_event[]> host_events(new (std::nothrow) epoll_event[(int)maxevents]);
+    if (!host_events) {
+        return -ENOMEM;
+    }
+
+    bool infinite = false;
+    timespec relative = {};
+    if (pwait2) {
+        if (!timeout) {
+            infinite = true;
+        } else {
+            if (!felix86_address_check((void*)timeout)) {
+                return -EFAULT;
+            }
+            relative = *(const timespec*)timeout;
+            if (relative.tv_sec < 0 || relative.tv_nsec < 0 || relative.tv_nsec >= 1000000000) {
+                return -EINVAL;
+            }
+        }
+    } else if ((int)timeout < 0) {
+        infinite = true;
+    } else {
+        relative.tv_sec = (int)timeout / 1000;
+        relative.tv_nsec = ((int)timeout % 1000) * 1000000l;
+    }
+
+    timespec deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    if (!infinite) {
+        if (relative.tv_sec > INT64_MAX - deadline.tv_sec - 1) {
+            infinite = true;
+        } else {
+            deadline.tv_sec += relative.tv_sec;
+            deadline.tv_nsec += relative.tv_nsec;
+            if (deadline.tv_nsec >= 1000000000) {
+                deadline.tv_sec++;
+                deadline.tv_nsec -= 1000000000;
+            }
+        }
+    }
+
+    ssize_t result = wait_with_guest_mask(state, guest_mask, [&](const u64* host_mask) {
+        timespec remaining = {};
+        if (!infinite) {
+            timespec now;
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            remaining.tv_sec = deadline.tv_sec - now.tv_sec;
+            remaining.tv_nsec = deadline.tv_nsec - now.tv_nsec;
+            if (remaining.tv_nsec < 0) {
+                remaining.tv_sec--;
+                remaining.tv_nsec += 1000000000;
+            }
+            if (remaining.tv_sec < 0) {
+                remaining = {};
+            }
+        }
+
+        if (pwait2) {
+            return host_result(SYSCALL(epoll_pwait2, epfd, host_events.get(), maxevents, infinite ? nullptr : &remaining, host_mask, sizeof(u64)));
+        } else {
+            long timeout_ms = infinite ? -1 : remaining.tv_sec * 1000 + (remaining.tv_nsec + 999999) / 1000000;
+            return host_result(SYSCALL(epoll_pwait, epfd, host_events.get(), maxevents, timeout_ms, host_mask, sizeof(u64)));
+        }
+    });
+
+    if (result > 0) {
+        x86_epoll_event* guest_events = (x86_epoll_event*)events;
+        for (int i = 0; i < result; i++) {
+            guest_events[i] = host_events[i];
+        }
+    }
+    return result;
+}
+
 // TODO: move me elsewhere
 static bool try_strace_ioctl(int rdi, u64 rsi, u64 rdx, u64 result) {
     if (!g_config.strace) {
@@ -226,7 +395,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_readv: {
-        result = SYSCALL(readv, arg1, arg2, arg3);
+        result = INTERRUPTIBLE_SYSCALL(readv, arg1, arg2, arg3);
         break;
     }
     case felix86_riscv64_getrlimit: {
@@ -491,43 +660,21 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_epoll_pwait: {
-        int max_events = INT_MAX / sizeof(x86_epoll_event);
-        if ((int)arg3 <= 0 || (int)arg3 > max_events) {
-            result = -EINVAL;
+        const u64* guest_mask;
+        result = read_guest_wait_mask(arg5, arg6, &guest_mask);
+        if (result != 0) {
             break;
         }
-        std::unique_ptr<epoll_event[]> host_events(new (std::nothrow) epoll_event[(int)arg3]);
-        if (!host_events) {
-            result = -ENOMEM;
-            break;
-        }
-        result = SYSCALL(epoll_pwait, arg1, host_events.get(), arg3, arg4, arg5, arg6);
-        if (result >= 0) {
-            x86_epoll_event* guest_event = (x86_epoll_event*)arg2;
-            for (int i = 0; i < result; i++) {
-                guest_event[i] = host_events[i];
-            }
-        }
+        result = guest_epoll_wait(state, false, arg1, arg2, arg3, arg4, guest_mask);
         break;
     }
     case felix86_riscv64_epoll_pwait2: {
-        int max_events = INT_MAX / sizeof(x86_epoll_event);
-        if ((int)arg3 <= 0 || (int)arg3 > max_events) {
-            result = -EINVAL;
+        const u64* guest_mask;
+        result = read_guest_wait_mask(arg5, arg6, &guest_mask);
+        if (result != 0) {
             break;
         }
-        std::unique_ptr<epoll_event[]> host_events(new (std::nothrow) epoll_event[(int)arg3]);
-        if (!host_events) {
-            result = -ENOMEM;
-            break;
-        }
-        result = SYSCALL(epoll_pwait2, arg1, host_events.get(), arg3, arg4, arg5, arg6);
-        if (result >= 0) {
-            x86_epoll_event* guest_event = (x86_epoll_event*)arg2;
-            for (int i = 0; i < result; i++) {
-                guest_event[i] = host_events[i];
-            }
-        }
+        result = guest_epoll_wait(state, true, arg1, arg2, arg3, arg4, guest_mask);
         break;
     }
     case felix86_riscv64_mount: {
@@ -547,11 +694,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_accept: {
-        result = SYSCALL(accept, arg1, arg2, arg3);
+        result = INTERRUPTIBLE_SYSCALL(accept, arg1, arg2, arg3);
         break;
     }
     case felix86_riscv64_accept4: {
-        result = SYSCALL(accept4, arg1, arg2, arg3, arg4);
+        result = INTERRUPTIBLE_SYSCALL(accept4, arg1, arg2, arg3, arg4);
         break;
     }
     case felix86_riscv64_socketpair: {
@@ -674,15 +821,15 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_sendfile: {
-        result = SYSCALL(sendfile, arg1, arg2, arg3, arg4);
+        result = INTERRUPTIBLE_SYSCALL(sendfile, arg1, arg2, arg3, arg4);
         break;
     }
     case felix86_riscv64_sendmmsg: {
-        result = SYSCALL(sendmmsg, arg1, arg2, arg3, arg4);
+        result = INTERRUPTIBLE_SYSCALL(sendmmsg, arg1, arg2, arg3, arg4);
         break;
     }
     case felix86_riscv64_recvmmsg: {
-        result = SYSCALL(recvmmsg, arg1, arg2, arg3, arg4, arg5);
+        result = INTERRUPTIBLE_SYSCALL(recvmmsg, arg1, arg2, arg3, arg4, arg5);
         break;
     }
     case felix86_riscv64_setsockopt: {
@@ -702,11 +849,26 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_fcntl: {
-        result = SYSCALL(fcntl, arg1, arg2, arg3);
+        result = INTERRUPTIBLE_SYSCALL(fcntl, arg1, arg2, arg3);
         break;
     }
     case felix86_riscv64_pselect6: {
-        result = SYSCALL(pselect6, arg1, arg2, arg3, arg4, arg5, arg6);
+        const u64* guest_mask = nullptr;
+        if (arg6) {
+            if (!felix86_address_check((void*)arg6)) {
+                result = -EFAULT;
+                break;
+            }
+            const u64* guest_pack = (const u64*)arg6;
+            result = read_guest_wait_mask(guest_pack[0], guest_pack[1], &guest_mask);
+            if (result != 0) {
+                break;
+            }
+        }
+        result = wait_with_guest_mask(state, guest_mask, [&](const u64* host_mask) {
+            u64 host_pack[2] = {(u64)host_mask, sizeof(u64)};
+            return host_result(SYSCALL(pselect6, arg1, arg2, arg3, arg4, arg5, host_pack));
+        });
         break;
     }
     case felix86_riscv64_chdir: {
@@ -738,34 +900,34 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_ioctl: {
-        result = SYSCALL(ioctl, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(ioctl, arg1, arg2, arg3, arg4, arg5, arg6);
 
         if (!try_strace_ioctl(arg1, arg2, arg3, result)) {
         }
         break;
     }
     case felix86_riscv64_write: {
-        result = SYSCALL(write, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(write, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_writev: {
-        result = SYSCALL(writev, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(writev, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_preadv: {
-        result = SYSCALL(preadv, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(preadv, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_preadv2: {
-        result = SYSCALL(preadv2, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(preadv2, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_pwritev: {
-        result = SYSCALL(pwritev, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(pwritev, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_pwritev2: {
-        result = SYSCALL(pwritev2, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(pwritev2, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_exit_group: {
@@ -846,11 +1008,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_pwrite64: {
-        result = SYSCALL(pwrite64, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(pwrite64, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_pread64: {
-        result = SYSCALL(pread64, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(pread64, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_signalfd4: {
@@ -1035,11 +1197,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
     case felix86_riscv64_connect: {
         // TODO: HACK: port this to 32-bit socket syscalls too
         if (g_config.no_rootfs) {
-            result = SYSCALL(connect, arg1, arg2, arg3, arg4, arg5, arg6);
+            result = INTERRUPTIBLE_SYSCALL(connect, arg1, arg2, arg3, arg4, arg5, arg6);
         } else {
             auto sock = (sockaddr*)arg2;
             if (arg3 <= 2 || sock->sa_family != AF_UNIX || (sock->sa_family == AF_UNIX && sock->sa_data[0] == 0)) {
-                result = SYSCALL(connect, arg1, arg2, arg3, arg4, arg5, arg6);
+                result = INTERRUPTIBLE_SYSCALL(connect, arg1, arg2, arg3, arg4, arg5, arg6);
             } else {
                 FdPath socket_path = Filesystem::resolve((char*)sock->sa_data, true);
                 int len = strlen(socket_path.full_path());
@@ -1051,7 +1213,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
                 strncpy(addr.sun_path, socket_path.full_path(), sizeof(addr.sun_path) - 1);
                 size_t addrlen = offsetof(sockaddr_un, sun_path) + strlen(addr.sun_path) + 1;
 
-                result = SYSCALL(connect, arg1, &addr, addrlen);
+                result = INTERRUPTIBLE_SYSCALL(connect, arg1, (u64)&addr, addrlen);
             }
         }
         break;
@@ -1069,7 +1231,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_sendto: {
-        result = SYSCALL(sendto, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(sendto, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_times: {
@@ -1077,7 +1239,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_recvfrom: {
-        result = SYSCALL(recvfrom, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(recvfrom, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_lseek: {
@@ -1089,7 +1251,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_nanosleep: {
-        result = SYSCALL(nanosleep, arg1, arg2);
+        result = INTERRUPTIBLE_SYSCALL(nanosleep, arg1, arg2);
         break;
     }
     case felix86_riscv64_uname: {
@@ -1186,11 +1348,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_recvmsg: {
-        result = SYSCALL(recvmsg, arg1, arg2, arg3);
+        result = INTERRUPTIBLE_SYSCALL(recvmsg, arg1, arg2, arg3);
         break;
     }
     case felix86_riscv64_sendmsg: {
-        result = SYSCALL(sendmsg, arg1, arg2, arg3);
+        result = INTERRUPTIBLE_SYSCALL(sendmsg, arg1, arg2, arg3);
         break;
     }
     case felix86_riscv64_semget: {
@@ -1198,11 +1360,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_semop: {
-        result = SYSCALL(semop, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(semop, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_semtimedop: {
-        result = SYSCALL(semtimedop, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(semtimedop, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_semctl: {
@@ -1250,11 +1412,11 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_flock: {
-        result = SYSCALL(flock, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(flock, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_clock_nanosleep: {
-        result = SYSCALL(clock_nanosleep, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(clock_nanosleep, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_rt_sigqueueinfo: {
@@ -1305,7 +1467,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_rt_sigtimedwait: {
-        result = SYSCALL(rt_sigtimedwait, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(rt_sigtimedwait, arg1, arg2, arg3, arg4, arg5, arg6);
         WARN_ONCE("This program uses rt_sigtimedwait");
         break;
     }
@@ -1462,17 +1624,17 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         if (g_config.ptrace_enabled) {
             result = Ptrace::wait4(arg1, (int*)arg2, arg3, (struct rusage*)arg4);
         } else {
-            result = SYSCALL(wait4, arg1, arg2, arg3, arg4);
+            result = INTERRUPTIBLE_SYSCALL(wait4, arg1, arg2, arg3, arg4);
         }
         break;
     }
     case felix86_riscv64_splice: {
-        result = SYSCALL(splice, arg1, arg2, arg3, arg4, arg5, arg6);
+        result = INTERRUPTIBLE_SYSCALL(splice, arg1, arg2, arg3, arg4, arg5, arg6);
         break;
     }
     case felix86_riscv64_waitid: {
         GUESTPTRACELOG("waitid is not implemented for ptrace");
-        result = SYSCALL(waitid, arg1, arg2, arg3, arg4, arg5);
+        result = INTERRUPTIBLE_SYSCALL(waitid, arg1, arg2, arg3, arg4, arg5);
         break;
     }
     case felix86_riscv64_fchownat: {
@@ -1817,7 +1979,13 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         break;
     }
     case felix86_riscv64_ppoll: {
-        result = SYSCALL(ppoll, arg1, arg2, arg3, arg4, arg5, arg6);
+        const u64* guest_mask;
+        result = read_guest_wait_mask(arg4, arg5, &guest_mask);
+        if (result != 0) {
+            break;
+        }
+        result = wait_with_guest_mask(state, guest_mask,
+                                      [&](const u64* host_mask) { return host_result(SYSCALL(ppoll, arg1, arg2, arg3, host_mask, sizeof(u64))); });
         break;
     }
     case felix86_riscv64_linkat: {
@@ -1842,45 +2010,15 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
             break;
         }
 
-        sigset_t* guest_mask = (sigset_t*)arg1;
-        if (!guest_mask || !felix86_address_check(guest_mask)) {
+        const u64* guest_mask = (const u64*)arg1;
+        if (!guest_mask || !felix86_address_check((void*)guest_mask)) {
             result = -EFAULT;
             break;
         }
 
-        // If a signal happens during sigsuspend we need to defer it and activate the fault page
-        // The signal needs to be set in effective_deferred_signals accordingly, so we need to temporarily change the mask
-        sigset_t old_mask = state->signal_mask;
-        sigset_t new_mask = state->signal_mask;
-        new_mask.__val[0] = guest_mask->__val[0];
-        sigdelset(&new_mask, SIGKILL);
-        sigdelset(&new_mask, SIGSTOP);
-
-        u64 host_mask = new_mask.__val[0] & Signals::hostSignalMask()->__val[0];
-
-        u64 full = -1ull;
-        ASSERT(syscall(SYS_rt_sigprocmask, SIG_BLOCK, &full, nullptr, sizeof(full)) == 0);
-
-        state->signal_mask.__val[0] = new_mask.__val[0];
-        state->effective_deferred_signals |= state->deferred_signals & ~new_mask.__val[0];
-        if (state->effective_deferred_signals) {
-            state->ArmSafepoint();
-            state->saved_signal_mask = old_mask;
-            state->restore_saved_signal_mask = true;
-            ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, nullptr, sizeof(host_mask)) == 0);
-            SIGLOG("rt_sigsuspend returning without waiting, a deferred signal is already deliverable");
-            result = -EINTR;
-            break;
-        }
-
-        do {
-            result = SYSCALL(rt_sigsuspend, &host_mask, sizeof(host_mask));
-        } while (result == -EINTR && !state->effective_deferred_signals);
-        state->saved_signal_mask = old_mask;
-        state->restore_saved_signal_mask = true;
-        ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &host_mask, nullptr, sizeof(host_mask)) == 0);
+        result =
+            wait_with_guest_mask(state, guest_mask, [](const u64* host_mask) { return host_result(SYSCALL(rt_sigsuspend, host_mask, sizeof(u64))); });
         SIGLOG("rt_sigsuspend returned with %d", (int)result);
-        // Will set RAX to EINTR and the actual signal will be handled in the safepoint after the syscall
         break;
     }
     case felix86_riscv64_rt_sigpending: {
@@ -2031,26 +2169,8 @@ void felix86_syscall(felix86_frame* frame) {
         }
         case felix86_x86_64_pause: {
             SIGLOG("Entering pause");
-            // Similar to sigsuspend, but in this case pause doesn't take a mask like sigsuspend.
-            // Instead of pausing, block all signals and run a sigsuspend with the old mask. This will do effectively
-            // the same suspension as pause, but gives us a safe window to check if there is any deferred signals.
-            // Had we just checked without blocking, it could be possible a signal happens after our check but before the pause.
-            u64 full = -1ull;
-            u64 old = 0;
-            ASSERT(syscall(SYS_rt_sigprocmask, SIG_BLOCK, &full, &old, sizeof(old)) == 0);
-            u64 effective = state->deferred_signals & ~state->signal_mask.__val[0];
-            if (effective) {
-                state->effective_deferred_signals = effective;
-                state->ArmSafepoint();
-                ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, nullptr, sizeof(old)) == 0);
-                SIGLOG("pause returning without waiting, a deferred signal is already deliverable");
-                result = -EINTR;
-                break;
-            }
-            do {
-                result = SYSCALL(rt_sigsuspend, &old, sizeof(old));
-            } while (result == -EINTR && !state->effective_deferred_signals);
-            ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, nullptr, sizeof(old)) == 0);
+            result = wait_with_guest_mask(state, nullptr,
+                                          [](const u64* host_mask) { return host_result(SYSCALL(rt_sigsuspend, host_mask, sizeof(u64))); });
             SIGLOG("pause returned with %d", (int)result);
             break;
         }
@@ -2083,23 +2203,7 @@ void felix86_syscall(felix86_frame* frame) {
             break;
         }
         case felix86_x86_64_epoll_wait: {
-            int max_events = INT_MAX / sizeof(x86_epoll_event);
-            if ((int)arg3 <= 0 || (int)arg3 > max_events) {
-                result = -EINVAL;
-                break;
-            }
-            std::unique_ptr<epoll_event[]> host_events(new (std::nothrow) epoll_event[(int)arg3]);
-            if (!host_events) {
-                result = -ENOMEM;
-                break;
-            }
-            result = epoll_wait((int)arg1, host_events.get(), (int)arg3, (int)arg4);
-            if (result >= 0) {
-                x86_epoll_event* guest_event = (x86_epoll_event*)arg2;
-                for (int i = 0; i < result; i++) {
-                    guest_event[i] = host_events[i];
-                }
-            }
+            result = guest_epoll_wait(state, false, arg1, arg2, arg3, arg4, nullptr);
             break;
         }
         case felix86_x86_64_chmod: {
@@ -2119,7 +2223,36 @@ void felix86_syscall(felix86_frame* frame) {
             break;
         }
         case felix86_x86_64_poll: {
-            result = poll((struct pollfd*)arg1, arg2, arg3);
+            result = guest_poll(state, arg1, arg2, (int)arg3);
+            break;
+        }
+        case felix86_x86_64_select: {
+            timeval* guest_timeout = (timeval*)arg5;
+            timespec host_timeout;
+            timespec* host_timeout_ptr = nullptr;
+            if (guest_timeout) {
+                if (!felix86_address_check(guest_timeout)) {
+                    result = -EFAULT;
+                    break;
+                }
+                timeval tv = *guest_timeout;
+                if (tv.tv_sec < 0 || tv.tv_usec < 0) {
+                    result = -EINVAL;
+                    break;
+                }
+                time_t extra_sec = tv.tv_usec / 1000000;
+                host_timeout.tv_sec = tv.tv_sec > INT64_MAX - extra_sec ? INT64_MAX : tv.tv_sec + extra_sec;
+                host_timeout.tv_nsec = (tv.tv_usec % 1000000) * 1000;
+                host_timeout_ptr = &host_timeout;
+            }
+            result = wait_with_guest_mask(state, nullptr, [&](const u64* host_mask) {
+                u64 host_pack[2] = {(u64)host_mask, sizeof(u64)};
+                return host_result(SYSCALL(pselect6, arg1, arg2, arg3, arg4, host_timeout_ptr, host_pack));
+            });
+            if (guest_timeout) {
+                guest_timeout->tv_sec = host_timeout.tv_sec;
+                guest_timeout->tv_usec = host_timeout.tv_nsec / 1000;
+            }
             break;
         }
         case felix86_x86_64_dup2: {
@@ -2512,26 +2645,8 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
         }
         case felix86_x86_32_pause: {
             SIGLOG("Entering pause");
-            // Similar to sigsuspend, but in this case pause doesn't take a mask like sigsuspend.
-            // Instead of pausing, block all signals and run a sigsuspend with the old mask. This will do effectively
-            // the same suspension as pause, but gives us a safe window to check if there is any deferred signals.
-            // Had we just checked without blocking, it could be possible a signal happens after our check but before the pause.
-            u64 full = -1ull;
-            u64 old = 0;
-            ASSERT(syscall(SYS_rt_sigprocmask, SIG_BLOCK, &full, &old, sizeof(old)) == 0);
-            u64 effective = state->deferred_signals & ~state->signal_mask.__val[0];
-            if (effective) {
-                state->effective_deferred_signals = effective;
-                state->ArmSafepoint();
-                ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, nullptr, sizeof(old)) == 0);
-                SIGLOG("pause returning without waiting, a deferred signal is already deliverable");
-                result = -EINTR;
-                break;
-            }
-            do {
-                result = SYSCALL(rt_sigsuspend, &old, sizeof(old));
-            } while (result == -EINTR && !state->effective_deferred_signals);
-            ASSERT(syscall(SYS_rt_sigprocmask, SIG_SETMASK, &old, nullptr, sizeof(old)) == 0);
+            result = wait_with_guest_mask(state, nullptr,
+                                          [](const u64* host_mask) { return host_result(SYSCALL(rt_sigsuspend, host_mask, sizeof(u64))); });
             SIGLOG("pause returned with %d", (int)result);
             break;
         }
@@ -2615,7 +2730,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 host_timeout = *(x86_timespec*)arg3;
                 timeout = &host_timeout;
             }
-            result = SYSCALL(rt_sigtimedwait, arg1, arg2 ? &host_info : nullptr, timeout, arg4);
+            result = INTERRUPTIBLE_SYSCALL(rt_sigtimedwait, arg1, arg2 ? (u64)&host_info : 0, (u64)timeout, arg4);
             if (result >= 0 && arg2) {
                 *(x86_siginfo_t*)arg2 = host_info;
             }
@@ -2623,7 +2738,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
         }
         case felix86_x86_32_rt_sigtimedwait: {
             siginfo_t host_info;
-            result = SYSCALL(rt_sigtimedwait, arg1, arg2 ? &host_info : nullptr, arg3, arg4);
+            result = INTERRUPTIBLE_SYSCALL(rt_sigtimedwait, arg1, arg2 ? (u64)&host_info : 0, arg3, arg4);
             if (result >= 0 && arg2) {
                 *(x86_siginfo_t*)arg2 = host_info;
             }
@@ -2675,7 +2790,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 host_offset = *offset;
                 host_offset_ptr = &host_offset;
             }
-            result = SYSCALL(sendfile, arg1, arg2, host_offset_ptr, arg4);
+            result = INTERRUPTIBLE_SYSCALL(sendfile, arg1, arg2, (u64)host_offset_ptr, arg4);
             if (result >= 0 && offset) {
                 if (host_offset > UINT32_MAX) {
                     WARN("Host offset during sendfile exceeds UINT32_MAX: %lx", host_offset);
@@ -2685,7 +2800,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             break;
         }
         case felix86_x86_32_sendfile64: {
-            result = SYSCALL(sendfile, arg1, arg2, arg3, arg4);
+            result = INTERRUPTIBLE_SYSCALL(sendfile, arg1, arg2, arg3, arg4);
             break;
         }
         case felix86_x86_32_ia32_fallocate: {
@@ -2707,7 +2822,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             std::vector<iovec> iovecs(iovecs32, iovecs32 + arg3);
-            result = SYSCALL(readv, arg1, iovecs.data(), arg3);
+            result = INTERRUPTIBLE_SYSCALL(readv, arg1, (u64)iovecs.data(), arg3);
             break;
         }
         case felix86_x86_32_writev: {
@@ -2717,7 +2832,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             std::vector<iovec> iovecs(iovecs32, iovecs32 + arg3);
-            result = SYSCALL(writev, arg1, iovecs.data(), arg3);
+            result = INTERRUPTIBLE_SYSCALL(writev, arg1, (u64)iovecs.data(), arg3);
             break;
         }
         case felix86_x86_32_epoll_create: {
@@ -2726,23 +2841,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             break;
         }
         case felix86_x86_32_epoll_wait: {
-            int max_events = INT_MAX / sizeof(x86_epoll_event);
-            if ((int)arg3 <= 0 || (int)arg3 > max_events) {
-                result = -EINVAL;
-                break;
-            }
-            std::unique_ptr<epoll_event[]> host_events(new (std::nothrow) epoll_event[(int)arg3]);
-            if (!host_events) {
-                result = -ENOMEM;
-                break;
-            }
-            result = epoll_wait((int)arg1, host_events.get(), (int)arg3, (int)arg4);
-            if (result >= 0) {
-                x86_epoll_event* guest_event = (x86_epoll_event*)arg2;
-                for (int i = 0; i < result; i++) {
-                    guest_event[i] = host_events[i];
-                }
-            }
+            result = guest_epoll_wait(state, false, arg1, arg2, arg3, arg4, nullptr);
             break;
         }
         case felix86_x86_32_inotify_init: {
@@ -2963,29 +3062,27 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             break;
         }
         case felix86_x86_32_waitid: {
-            siginfo_t host_siginfo;
-            rusage host_rusage;
-            siginfo_t* host_siginfo_ptr = nullptr;
-            rusage* host_rusage_ptr = nullptr;
-
-            if (arg3) {
-                host_siginfo_ptr = &host_siginfo;
-            }
-
-            if (arg5) {
-                host_rusage = *(x86_rusage*)arg5;
-                host_rusage_ptr = &host_rusage;
-            }
+            siginfo_t host_siginfo = {};
+            rusage host_rusage = {};
 
             GUESTPTRACELOG("waitid is not implemented for ptrace");
-            result = SYSCALL(waitid, arg1, arg2, host_siginfo_ptr, arg4, host_rusage_ptr);
-
-            if (arg3) {
-                *(x86_siginfo_t*)arg3 = host_siginfo;
+            result = INTERRUPTIBLE_SYSCALL(waitid, arg1, arg2, (u64)&host_siginfo, arg4, arg5 ? (u64)&host_rusage : 0);
+            if (result == -FELIX86_ERESTARTNOINTR) {
+                break;
             }
 
-            if (arg5) {
+            if (result == 0 && host_siginfo.si_signo == SIGCHLD && arg5) {
                 *(x86_rusage*)arg5 = host_rusage;
+            }
+
+            if (arg3) {
+                x86_siginfo_t* guest_siginfo = (x86_siginfo_t*)arg3;
+                guest_siginfo->si_signo = host_siginfo.si_signo;
+                guest_siginfo->si_errno = host_siginfo.si_errno;
+                guest_siginfo->si_code = host_siginfo.si_code;
+                guest_siginfo->fields._sigchld._pid = host_siginfo.si_pid;
+                guest_siginfo->fields._sigchld._uid = host_siginfo.si_uid;
+                guest_siginfo->fields._sigchld._status = host_siginfo.si_status;
             }
             break;
         }
@@ -3089,7 +3186,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             }
             case X86_SETLKW64: {
                 host_flock = *guest_flock64;
-                result = ::fcntl(fd, F_SETLKW, &host_flock);
+                result = INTERRUPTIBLE_SYSCALL(fcntl, fd, F_SETLKW, (u64)&host_flock);
                 break;
             }
             case F_OFD_GETLK: {
@@ -3103,7 +3200,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             case F_OFD_SETLK:
             case F_OFD_SETLKW: {
                 host_flock = *guest_flock64;
-                result = ::fcntl(fd, arg2, &host_flock);
+                result = INTERRUPTIBLE_SYSCALL(fcntl, fd, arg2, (u64)&host_flock);
                 break;
             }
             case F_GETLK: {
@@ -3121,7 +3218,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             }
             case F_SETLKW: {
                 host_flock = *guest_flock32;
-                result = ::fcntl(fd, F_SETLKW, &host_flock);
+                result = INTERRUPTIBLE_SYSCALL(fcntl, fd, F_SETLKW, (u64)&host_flock);
                 break;
             }
             case F_DUPFD:
@@ -3283,14 +3380,19 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             struct pollfd* ufds = (struct pollfd*)arg1;
             u64 nfds = arg2;
             struct x86_timespec* tsp = (struct x86_timespec*)arg3;
-            u64* sigmask = (u64*)arg4;
-            u64 sigsetsize = arg5;
+            const u64* guest_mask;
+            result = read_guest_wait_mask(arg4, arg5, &guest_mask);
+            if (result != 0) {
+                break;
+            }
             struct timespec host_timespec;
             if (tsp) {
                 host_timespec = *tsp;
             }
 
-            result = SYSCALL(ppoll, ufds, nfds, tsp ? &host_timespec : nullptr, sigmask, sigsetsize);
+            result = wait_with_guest_mask(state, guest_mask, [&](const u64* host_mask) {
+                return host_result(SYSCALL(ppoll, ufds, nfds, tsp ? &host_timespec : nullptr, host_mask, sizeof(u64)));
+            });
 
             if (tsp) {
                 *tsp = host_timespec;
@@ -3315,9 +3417,9 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             }
 
             rqtp = *guest_rqtp;
-            result = SYSCALL(clock_nanosleep, arg1, arg2, &rqtp, &rmtp);
+            result = INTERRUPTIBLE_SYSCALL(clock_nanosleep, arg1, arg2, (u64)&rqtp, (u64)&rmtp);
 
-            if (result == 0 && guest_rmtp) {
+            if (result == -EINTR && guest_rmtp && !(arg2 & TIMER_ABSTIME)) {
                 *guest_rmtp = rmtp;
             }
             break;
@@ -3341,14 +3443,14 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             u64 pos_low = arg4;
             u64 pos_high = arg5;
             u64 pos = pos_low | (pos_high << 32);
-            result = pread64(arg1, (void*)arg2, arg3, pos);
+            result = INTERRUPTIBLE_SYSCALL(pread64, arg1, arg2, arg3, pos);
             break;
         }
         case felix86_x86_32_ia32_pwrite64: {
             u64 pos_low = arg4;
             u64 pos_high = arg5;
             u64 pos = pos_low | (pos_high << 32);
-            result = pwrite64(arg1, (void*)arg2, arg3, pos);
+            result = INTERRUPTIBLE_SYSCALL(pwrite64, arg1, arg2, arg3, pos);
             break;
         }
         case felix86_x86_32_futex_time32: {
@@ -3365,7 +3467,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             break;
         }
         case felix86_x86_32_poll: {
-            result = ::poll((pollfd*)arg1, arg2, arg3);
+            result = guest_poll(state, arg1, arg2, (int)arg3);
             break;
         }
         case felix86_x86_32_sendmsg: {
@@ -3396,7 +3498,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             if (g_config.ptrace_enabled) {
                 result = Ptrace::wait4(arg1, (int*)arg2, arg3, host_rusage_ptr);
             } else {
-                result = SYSCALL(wait4, arg1, (int*)arg2, arg3, host_rusage_ptr);
+                result = INTERRUPTIBLE_SYSCALL(wait4, arg1, arg2, arg3, (u64)host_rusage_ptr);
             }
 
             if (guest_rusage) {
@@ -3420,11 +3522,23 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             // fd_set in x86-32 is a bunch of 32-bit integers, while in 64-bit architectures it's
             // a bunch of 64-bit integers, so some marshalling is due
             int nfds = arg1;
+            const int guest_nfds = nfds;
             x86_fdset* readfds = (x86_fdset*)arg2;
             x86_fdset* writefds = (x86_fdset*)arg3;
             x86_fdset* exceptfds = (x86_fdset*)arg4;
             x86_timespec* timeout = (x86_timespec*)arg5;
             x86_sigset_argpack* sigset = (x86_sigset_argpack*)arg6;
+            const u64* guest_mask = nullptr;
+            if (sigset) {
+                if (!felix86_address_check(sigset)) {
+                    result = -EFAULT;
+                    break;
+                }
+                result = read_guest_wait_mask(sigset->data, sigset->size, &guest_mask);
+                if (result != 0) {
+                    break;
+                }
+            }
             struct timespec host_timespec;
             if (timeout) {
                 host_timespec = *timeout;
@@ -3433,11 +3547,9 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             fd_set host_readfds;
             fd_set host_writefds;
             fd_set host_exceptfds;
-            sigset_t host_sigset;
             FD_ZERO(&host_readfds);
             FD_ZERO(&host_writefds);
             FD_ZERO(&host_exceptfds);
-            sigemptyset(&host_sigset);
 
             nfds += 31;
             nfds &= ~31;
@@ -3480,21 +3592,11 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 }
             }
 
-            if (sigset) {
-                ASSERT(sigset->data);
-                u64* ptr = (u64*)(u64)sigset->data;
-                u64 val = *ptr;
-                u32 size = sigset->size;
-                ASSERT(size <= 8);
-                for (u32 i = 0; i < size * 8; i++) {
-                    if (val & (1ull << i)) {
-                        sigaddset(&host_sigset, i + 1);
-                    }
-                }
-            }
-
-            result = ::pselect(nfds, readfds ? &host_readfds : nullptr, writefds ? &host_writefds : nullptr, exceptfds ? &host_exceptfds : nullptr,
-                               timeout ? &host_timespec : nullptr, &host_sigset);
+            result = wait_with_guest_mask(state, guest_mask, [&](const u64* host_mask) {
+                u64 host_pack[2] = {(u64)host_mask, sizeof(u64)};
+                return host_result(SYSCALL(pselect6, guest_nfds, readfds ? &host_readfds : nullptr, writefds ? &host_writefds : nullptr,
+                                           exceptfds ? &host_exceptfds : nullptr, timeout ? &host_timespec : nullptr, host_pack));
+            });
 
             if (readfds) {
                 for (int i = 0; i < nfds; i++) {
@@ -3634,11 +3736,11 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             }
             case SYS_CONNECT: {
                 if (g_config.no_rootfs) {
-                    result = ::connect(args[0], (sockaddr*)(u64)args[1], args[2]);
+                    result = INTERRUPTIBLE_SYSCALL(connect, args[0], args[1], args[2]);
                 } else {
                     auto sock = (sockaddr*)(u64)args[1];
                     if (args[2] <= 2 || sock->sa_family != AF_UNIX || (sock->sa_family == AF_UNIX && sock->sa_data[0] == 0)) {
-                        result = ::connect(args[0], (sockaddr*)(u64)args[1], args[2]);
+                        result = INTERRUPTIBLE_SYSCALL(connect, args[0], args[1], args[2]);
                     } else {
                         FdPath socket_path = Filesystem::resolve((char*)sock->sa_data, true);
                         int len = strlen(socket_path.full_path());
@@ -3650,7 +3752,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                         strncpy(addr.sun_path, socket_path.full_path(), sizeof(addr.sun_path) - 1);
                         size_t addrlen = offsetof(sockaddr_un, sun_path) + strlen(addr.sun_path) + 1;
 
-                        result = ::connect(args[0], (sockaddr*)&addr, addrlen);
+                        result = INTERRUPTIBLE_SYSCALL(connect, args[0], (u64)&addr, addrlen);
                     }
                 }
                 break;
@@ -3660,7 +3762,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             case SYS_ACCEPT: {
-                result = ::accept(args[0], (sockaddr*)(u64)args[1], (socklen_t*)(u64)args[2]);
+                result = INTERRUPTIBLE_SYSCALL(accept, args[0], args[1], args[2]);
                 break;
             }
             case SYS_GETSOCKNAME: {
@@ -3676,19 +3778,19 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             case SYS_SEND: {
-                result = ::send(args[0], (void*)(u64)args[1], args[2], args[3]);
+                result = INTERRUPTIBLE_SYSCALL(sendto, args[0], args[1], args[2], args[3], 0, 0);
                 break;
             }
             case SYS_RECV: {
-                result = ::recv(args[0], (void*)(u64)args[1], args[2], args[3]);
+                result = INTERRUPTIBLE_SYSCALL(recvfrom, args[0], args[1], args[2], args[3], 0, 0);
                 break;
             }
             case SYS_SENDTO: {
-                result = ::sendto(args[0], (void*)(u64)args[1], args[2], args[3], (sockaddr*)(u64)args[4], args[5]);
+                result = INTERRUPTIBLE_SYSCALL(sendto, args[0], args[1], args[2], args[3], args[4], args[5]);
                 break;
             }
             case SYS_RECVFROM: {
-                result = ::recvfrom(args[0], (void*)(u64)args[1], args[2], args[3], (sockaddr*)(u64)args[4], (socklen_t*)(u64)args[5]);
+                result = INTERRUPTIBLE_SYSCALL(recvfrom, args[0], args[1], args[2], args[3], args[4], args[5]);
                 break;
             }
             case SYS_SHUTDOWN: {
@@ -3712,7 +3814,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             case SYS_ACCEPT4: {
-                result = ::accept4(args[0], (sockaddr*)(u64)args[1], (socklen_t*)(u64)args[2], args[3]);
+                result = INTERRUPTIBLE_SYSCALL(accept4, args[0], args[1], args[2], args[3]);
                 break;
             }
             case SYS_RECVMMSG: {

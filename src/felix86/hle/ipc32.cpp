@@ -4,6 +4,7 @@
 #include "felix86/hle/guest_types.hpp"
 #include "felix86/hle/ipc32.hpp"
 #include "felix86/hle/mmap.hpp"
+#include "felix86/hle/syscall.hpp"
 
 #define SHM_LOCK 11
 #define SHM_UNLOCK 12
@@ -30,7 +31,7 @@ int ipc32(u32 call, u32 first, u64 second, u64 third, void* ptr, u64 fifth) {
     u32 operation = call & 0xFFFF;
     switch (operation) {
     case felix86_SEMOP: {
-        return ::syscall(SYS_semop, first, (sembuf*)ptr, second);
+        return interruptible_syscall(SYS_semop, first, (u64)ptr, second);
     }
     case felix86_SEMGET: {
         return ::syscall(SYS_semget, first, second, third);
@@ -106,7 +107,7 @@ int ipc32(u32 call, u32 first, u64 second, u64 third, void* ptr, u64 fifth) {
             host_timespec = *guest_timespec;
             host_timespec_ptr = &host_timespec;
         }
-        return ::syscall(SYS_semtimedop, first, ptr, second, host_timespec_ptr);
+        return interruptible_syscall(SYS_semtimedop, first, (u64)ptr, second, (u64)host_timespec_ptr);
     }
     case felix86_SHMGET: {
         return ::syscall(SYS_shmget, first, second, third);

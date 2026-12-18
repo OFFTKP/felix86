@@ -3,9 +3,11 @@
 #include <asm/ioctl.h>
 #include <fmt/format.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include "felix86/common/global.hpp"
 #include "felix86/common/log.hpp"
 #include "felix86/hle/ioctl32.hpp"
+#include "felix86/hle/syscall.hpp"
 
 #include "felix86/hle/ioctl/amdgpu.hpp"
 #include "felix86/hle/ioctl/drm.hpp"
@@ -15,7 +17,7 @@
 #include "felix86/hle/ioctl/tty.hpp"
 
 static int ioctl32_default(int fd, u32 cmd, u32 args) {
-    return ::ioctl(fd, cmd, (u64)args);
+    return interruptible_syscall(SYS_ioctl, fd, cmd, (u64)args);
 }
 
 static int ioctl32_unknown(int fd, u32 cmd, u32 args) {

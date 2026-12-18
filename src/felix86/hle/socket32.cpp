@@ -1,8 +1,10 @@
 #include <cstring>
 #include <vector>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include "felix86/common/log.hpp"
 #include "felix86/hle/socket32.hpp"
+#include "felix86/hle/syscall.hpp"
 
 #ifndef SO_RCVTIMEO_OLD
 #define SO_RCVTIMEO_OLD 20
@@ -98,7 +100,7 @@ int recvmsg32(int fd, x86_msghdr* guest_msghdr, int flags) {
     host_msghdr.msg_control = alloca(guest_msghdr->msg_controllen * 2);
     host_msghdr.msg_controllen = guest_msghdr->msg_controllen * 2;
 
-    int result = ::recvmsg(fd, &host_msghdr, flags);
+    int result = interruptible_syscall(SYS_recvmsg, fd, (u64)&host_msghdr, flags);
     if (result != -1) {
         for (u32 i = 0; i < guest_msghdr->msg_iovlen; i++) {
             x86_iovec* guest_iovec = (x86_iovec*)(guest_msghdr->msg_iov + (i * sizeof(x86_iovec)));
@@ -178,7 +180,7 @@ int sendmsg32(int fd, const x86_msghdr* guest_msghdr, int flags) {
         }
     }
 
-    return ::sendmsg(fd, &host_msghdr, flags);
+    return interruptible_syscall(SYS_sendmsg, fd, (u64)&host_msghdr, flags);
 }
 
 int recvmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags, x86_timespec* timeout) {
@@ -218,7 +220,7 @@ int recvmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags, x86_timespec* ti
         host_mmsgs[i].msg_len = messages[i].msg_len;
     }
 
-    int result = ::recvmmsg(fd, host_mmsgs.data(), n, flags, host_timeout_ptr);
+    int result = interruptible_syscall(SYS_recvmmsg, fd, (u64)host_mmsgs.data(), n, flags, (u64)host_timeout_ptr);
 
     if (result != -1) {
         for (int i = 0; i < result; i++) {
@@ -320,7 +322,7 @@ int sendmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags) {
         }
     }
 
-    int result = ::sendmmsg(fd, host_mmsgs.data(), n, flags);
+    int result = interruptible_syscall(SYS_sendmmsg, fd, (u64)host_mmsgs.data(), n, flags);
 
     if (result != -1) {
         for (int i = 0; i < result; i++) {
