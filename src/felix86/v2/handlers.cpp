@@ -7701,8 +7701,9 @@ static void PACK(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
     biscuit::Vec src1 = rec.getVec(&operands[vex ? 1 : 0]);
     biscuit::Vec src2 = rec.getVec(&operands[vex ? 2 : 1]);
     bool same = src1 == src2;
+    bool concat = !same && !ymm && (vex || mmx || (is_unsigned && Extensions::VLEN >= 256));
     biscuit::Vec high = rec.scratchVec();
-    biscuit::Vec low = vex || same ? rec.scratchVec() : dst;
+    biscuit::Vec low = vex || same || (concat && !mmx) ? rec.scratchVec() : dst;
     auto clip = [&](biscuit::Vec result, biscuit::Vec source) {
         if (is_unsigned) {
             as.VNCLIPU(result, source, 0);
@@ -7711,14 +7712,18 @@ static void PACK(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& instru
         }
     };
 
-    if (vex && !ymm && !same) {
+    if (concat) {
         rec.setVectorState(wide, elems);
-        as.VMV1R(low, src1);
+        if (!mmx) {
+            as.VMV1R(low, src1);
+        }
         as.VSLIDEUP(low, src2, half);
         if (is_unsigned) {
             as.VMAX(low, low, x0);
         }
-        as.VMV(dst, 0);
+        if (vex) {
+            as.VMV(dst, 0);
+        }
         rec.setVectorState(sew, elems, LMUL::MF2);
         clip(dst, low);
         rec.setVec(&operands[0], dst);
