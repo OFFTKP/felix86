@@ -10,6 +10,7 @@
 #include "felix86/common/qsbr.hpp"
 #include "felix86/hle/ptrace.hpp"
 #include "felix86/hle/signals.hpp"
+#include "felix86/hle/syscall.hpp"
 #include "felix86/v2/recompiler.hpp"
 
 // This struct allows us to access a ThreadState on a different pid by reading the whole struct to a local
@@ -480,7 +481,7 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
     int result;
     bool first_synchronous = false;
     while (true) {
-        result = syscall(SYS_wait4, pid, &host_status, flags, ru);
+        result = interruptible_syscall(SYS_wait4, pid, (u64)&host_status, flags, (u64)ru);
         if (result == -1) {
             // If something like -EINTR is returned, the syscall will be restarted guest side, if necessary, so we don't restart it here
             break; // NOTE: felix86_syscall will get the actual value through errno
@@ -695,7 +696,7 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
         }
     }
 
-    if (status) {
+    if (status && result > 0) {
         *status = host_status;
     }
 
