@@ -13,6 +13,7 @@ struct VectorConstants {
     u32 dpps_masks[16][8];
     u64 dpps_swap_halves[4];
     u64 dppd_masks[4][2];
+    u32 horizontal_indices[2][8];
 };
 
 constexpr VectorConstants makeVectorConstants() {
@@ -29,6 +30,10 @@ constexpr VectorConstants makeVectorConstants() {
         for (int i = 0; i < 2; i++) {
             constants.dppd_masks[bits][i] = ((bits >> i) & 1) ? 0xFFFFFFFFFFFFFFFF : 0;
         }
+    }
+    for (int i = 0; i < 8; i++) {
+        constants.horizontal_indices[0][i] = (i & 4) + (i & 1) * 2;
+        constants.horizontal_indices[1][i] = constants.horizontal_indices[0][i] + 1;
     }
     return constants;
 }

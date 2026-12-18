@@ -2102,12 +2102,16 @@ void Recompiler::vsplat(biscuit::Vec vec, u64 imm) {
     }
 }
 
-void Recompiler::vzeroTopBits(biscuit::Vec dst, biscuit::Vec src) {
-    setVectorState(SEW::E64, 4);
+void Recompiler::vloadTopBitsMask() {
     if (!compile_state.block_state.v0_has_mask) {
         as.VMV(v0, -4); // 0b1100
         compile_state.block_state.v0_has_mask = true;
     }
+}
+
+void Recompiler::vzeroTopBits(biscuit::Vec dst, biscuit::Vec src) {
+    setVectorState(SEW::E64, 4);
+    vloadTopBitsMask();
     as.VMERGE(dst, src, 0);
 }
 
