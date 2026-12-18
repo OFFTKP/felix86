@@ -2865,18 +2865,19 @@ FAST_HANDLE(STI) {
 
 FAST_HANDLE(ARPL) {
     biscuit::Label skip;
-    biscuit::GPR lrpl = rec.scratch();
-    biscuit::GPR lhs = rec.getGPR(&operands[0], X86_SIZE_QWORD);
-    biscuit::GPR rhs = rec.getGPR(&operands[1]);
-    biscuit::GPR zf = rec.flag(X86_REF_ZF);
-    as.MV(zf, x0);
-    as.ANDI(lrpl, lhs, 0b11);
-    as.ANDI(rhs, rhs, 0b11);
-    as.BGEU(lrpl, rhs, &skip);
-    as.LI(zf, 1);
-    as.ANDI(lhs, lhs, ~0b11);
-    as.OR(lhs, lhs, rhs);
+    biscuit::GPR dst = rec.getGPR(&operands[0]);
+    biscuit::GPR src = rec.getGPR(&operands[1]);
+    biscuit::GPR adjust = rec.scratch();
+    biscuit::GPR src_rpl = rec.scratch();
+    as.ANDI(adjust, dst, 0b11);
+    as.ANDI(src_rpl, src, 0b11);
+    as.SLTU(adjust, adjust, src_rpl);
+    as.BEQZ(adjust, &skip);
+    as.ANDI(dst, dst, ~0b11);
+    as.OR(dst, dst, src_rpl);
+    rec.setGPR(&operands[0], dst, 16);
     as.Bind(&skip);
+    as.MV(rec.flag(X86_REF_ZF), adjust);
 }
 
 static void LoadFarPointer(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstruction& instruction, ZydisDecodedOperand* operands,
