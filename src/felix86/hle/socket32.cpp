@@ -1,4 +1,6 @@
+#include <climits>
 #include <cstring>
+#include <memory>
 #include <vector>
 #include <sys/socket.h>
 #include <sys/syscall.h>
@@ -85,240 +87,179 @@
 #define SO_PEERPIDFD 77
 #endif
 
+#ifndef SCM_PIDFD
+#define SCM_PIDFD 4
+#endif
+
+static void copyReceivedMessage(x86_msghdr& guest, msghdr& host) {
+    guest.msg_namelen = host.msg_namelen;
+    guest.msg_flags = host.msg_flags;
+    size_t remaining = guest.msg_controllen;
+    guest.msg_controllen = 0;
+
+    for (cmsghdr* cmsg = CMSG_FIRSTHDR(&host); cmsg; cmsg = CMSG_NXTHDR(&host, cmsg)) {
+        const u8* data = CMSG_DATA(cmsg);
+        size_t size = cmsg->cmsg_len - CMSG_LEN(0);
+        u32 timestamp[6];
+        if (cmsg->cmsg_level == SOL_SOCKET) {
+            switch (cmsg->cmsg_type) {
+            case SO_TIMESTAMP_OLD:
+            case SO_TIMESTAMPNS_OLD:
+            case SO_TIMESTAMPING_OLD: {
+                size_t count = cmsg->cmsg_type == SO_TIMESTAMPING_OLD ? 6 : 2;
+                if (size == count * sizeof(long)) {
+                    for (size_t i = 0; i < count; ++i) {
+                        timestamp[i] = ((const long*)data)[i];
+                    }
+                    data = (const u8*)timestamp;
+                    size = count * sizeof(u32);
+                }
+                break;
+            }
+            case SCM_RIGHTS:
+            case SCM_PIDFD: {
+                size_t available = remaining > sizeof(x86_cmsghdr) ? remaining - sizeof(x86_cmsghdr) : 0;
+                size_t count = std::min(size, available) / sizeof(int);
+                for (size_t i = count; i < size / sizeof(int); ++i) {
+                    close(((const int*)data)[i]);
+                    guest.msg_flags |= MSG_CTRUNC;
+                }
+                if (!count) {
+                    continue;
+                }
+                size = count * sizeof(int);
+                break;
+            }
+            }
+        }
+
+        size_t len = sizeof(x86_cmsghdr) + size;
+        if (remaining < len) {
+            guest.msg_flags |= MSG_CTRUNC;
+            if (remaining < sizeof(x86_cmsghdr)) {
+                continue;
+            }
+            len = remaining;
+        }
+        x86_cmsghdr header{(u32)len, (u32)cmsg->cmsg_level, (u32)cmsg->cmsg_type};
+        u8* dest = (u8*)(u64)guest.msg_control + guest.msg_controllen;
+        memcpy(dest, &header, sizeof(header));
+        memcpy(dest + sizeof(header), data, len - sizeof(header));
+        size_t used = std::min(remaining, (len + 3) & ~size_t(3));
+        guest.msg_controllen += used;
+        remaining -= used;
+    }
+}
+
+struct MessageBuffers {
+    std::vector<iovec> iovecs;
+    std::unique_ptr<u8[]> control;
+
+    void prepare(msghdr& host, const x86_msghdr& guest) {
+        host.msg_name = (void*)(u64)guest.msg_name;
+        host.msg_namelen = guest.msg_namelen;
+        host.msg_iovlen = guest.msg_iovlen;
+        if (guest.msg_iov && guest.msg_iovlen <= IOV_MAX) {
+            auto* start = (const x86_iovec*)(u64)guest.msg_iov;
+            iovecs.assign(start, start + guest.msg_iovlen);
+            host.msg_iov = iovecs.data();
+        }
+        if (guest.msg_control && guest.msg_controllen) {
+            host.msg_controllen = size_t(guest.msg_controllen) * 2;
+            control.reset(new u8[host.msg_controllen]);
+            host.msg_control = control.get();
+        }
+    }
+};
+
 int recvmsg32(int fd, x86_msghdr* guest_msghdr, int flags) {
-    struct msghdr host_msghdr;
-    host_msghdr.msg_flags = guest_msghdr->msg_flags;
-    host_msghdr.msg_name = (void*)(u64)guest_msghdr->msg_name;
-    host_msghdr.msg_namelen = guest_msghdr->msg_namelen;
-
-    x86_iovec* iovecs32 = (x86_iovec*)(u64)guest_msghdr->msg_iov;
-    std::vector<iovec> iovecs(iovecs32, iovecs32 + guest_msghdr->msg_iovlen);
-    host_msghdr.msg_iov = iovecs.data();
-    host_msghdr.msg_iovlen = guest_msghdr->msg_iovlen;
-
-    constexpr size_t cmsghdr_size_difference = sizeof(cmsghdr) - sizeof(x86_cmsghdr);
-    host_msghdr.msg_control = alloca(guest_msghdr->msg_controllen * 2);
-    host_msghdr.msg_controllen = guest_msghdr->msg_controllen * 2;
+    msghdr host_msghdr{};
+    MessageBuffers buffers;
+    buffers.prepare(host_msghdr, *guest_msghdr);
 
     int result = interruptible_syscall(SYS_recvmsg, fd, (u64)&host_msghdr, flags);
     if (result != -1) {
-        for (u32 i = 0; i < guest_msghdr->msg_iovlen; i++) {
-            x86_iovec* guest_iovec = (x86_iovec*)(guest_msghdr->msg_iov + (i * sizeof(x86_iovec)));
-            *guest_iovec = host_msghdr.msg_iov[i];
-        }
-
-        guest_msghdr->msg_namelen = host_msghdr.msg_namelen;
-        guest_msghdr->msg_controllen = 0;
-        guest_msghdr->msg_flags = host_msghdr.msg_flags;
-
-        if (host_msghdr.msg_controllen != 0) {
-            u64 guest_cmsghdr_pointer = guest_msghdr->msg_control;
-
-            for (cmsghdr* host_cmsghdr = CMSG_FIRSTHDR(&host_msghdr); host_cmsghdr != nullptr;
-                 host_cmsghdr = CMSG_NXTHDR(&host_msghdr, host_cmsghdr)) {
-                x86_cmsghdr* guest_cmsghdr = (x86_cmsghdr*)guest_cmsghdr_pointer;
-                guest_cmsghdr->cmsg_level = host_cmsghdr->cmsg_level;
-                guest_cmsghdr->cmsg_type = host_cmsghdr->cmsg_type;
-
-                if (host_cmsghdr->cmsg_len != 0) {
-                    guest_cmsghdr->cmsg_len = host_cmsghdr->cmsg_len - cmsghdr_size_difference;
-                    guest_msghdr->msg_controllen += guest_cmsghdr->cmsg_len;
-                    memcpy(guest_cmsghdr->cmsg_data, CMSG_DATA(host_cmsghdr), host_cmsghdr->cmsg_len - sizeof(cmsghdr));
-                    guest_cmsghdr_pointer += guest_cmsghdr->cmsg_len;
-                    guest_cmsghdr_pointer = (guest_cmsghdr_pointer + 3) & ~0b11ull;
-                }
-            }
-        }
+        copyReceivedMessage(*guest_msghdr, host_msghdr);
     }
     return result;
 }
 
-int sendmsg32(int fd, const x86_msghdr* guest_msghdr, int flags) {
-    struct msghdr host_msghdr;
-    host_msghdr.msg_flags = guest_msghdr->msg_flags;
-    host_msghdr.msg_name = (void*)(u64)guest_msghdr->msg_name;
-    host_msghdr.msg_namelen = guest_msghdr->msg_namelen;
-
-    x86_iovec* iovecs32 = (x86_iovec*)(u64)guest_msghdr->msg_iov;
-    std::vector<iovec> iovecs(iovecs32, iovecs32 + guest_msghdr->msg_iovlen);
-    host_msghdr.msg_iov = iovecs.data();
-    host_msghdr.msg_iovlen = guest_msghdr->msg_iovlen;
-
-    constexpr size_t cmsghdr_size_difference = sizeof(cmsghdr) - sizeof(x86_cmsghdr);
-    host_msghdr.msg_control = alloca(guest_msghdr->msg_controllen * 2);
-    host_msghdr.msg_controllen = guest_msghdr->msg_controllen;
-
-    if (guest_msghdr->msg_controllen != 0) {
-        u64 guest_cmsghdr_pointer = guest_msghdr->msg_control;
-        u64 host_cmsghdr_pointer = (u64)host_msghdr.msg_control;
-
-        while (true) {
-            x86_cmsghdr* guest_cmsghdr = (x86_cmsghdr*)guest_cmsghdr_pointer;
-            cmsghdr* host_cmsghdr = (cmsghdr*)host_cmsghdr_pointer;
-
-            host_cmsghdr->cmsg_level = guest_cmsghdr->cmsg_level;
-            host_cmsghdr->cmsg_type = guest_cmsghdr->cmsg_type;
-
-            if (guest_cmsghdr->cmsg_len) {
-                host_cmsghdr->cmsg_len = guest_cmsghdr->cmsg_len + cmsghdr_size_difference;
-                host_msghdr.msg_controllen += cmsghdr_size_difference;
-                memcpy(CMSG_DATA(host_cmsghdr), guest_cmsghdr->cmsg_data, guest_cmsghdr->cmsg_len - sizeof(x86_cmsghdr));
-            }
-
-            host_cmsghdr_pointer = (u64)CMSG_NXTHDR(&host_msghdr, host_cmsghdr);
-
-            if (guest_cmsghdr->cmsg_len < sizeof(x86_cmsghdr)) {
-                break;
-            } else {
-                guest_cmsghdr_pointer += guest_cmsghdr->cmsg_len;
-                guest_cmsghdr_pointer = (guest_cmsghdr_pointer + 3) & ~0b11ull;
-
-                if (guest_cmsghdr_pointer >= guest_msghdr->msg_control + guest_msghdr->msg_controllen) {
-                    break;
-                }
-            }
-        }
+static int prepareSendMessage(msghdr& host, const x86_msghdr& guest, MessageBuffers& buffers) {
+    if (guest.msg_iovlen > IOV_MAX) {
+        return -EMSGSIZE;
+    }
+    buffers.prepare(host, guest);
+    if (!guest.msg_controllen) {
+        return 0;
+    }
+    if (!guest.msg_control) {
+        return -EFAULT;
+    }
+    if (guest.msg_controllen < sizeof(x86_cmsghdr)) {
+        return -EINVAL;
     }
 
+    host.msg_controllen = 0;
+    const u8* control = (const u8*)(u64)guest.msg_control;
+    for (size_t offset = 0; offset + sizeof(x86_cmsghdr) <= guest.msg_controllen;) {
+        x86_cmsghdr header;
+        memcpy(&header, control + offset, sizeof(header));
+        if (header.cmsg_len < sizeof(header) || header.cmsg_len > guest.msg_controllen - offset) {
+            return -EINVAL;
+        }
+        size_t size = header.cmsg_len - sizeof(header);
+        auto* cmsg = (cmsghdr*)(buffers.control.get() + host.msg_controllen);
+        cmsg->cmsg_level = header.cmsg_level;
+        cmsg->cmsg_type = header.cmsg_type;
+        cmsg->cmsg_len = CMSG_LEN(size);
+        memcpy(CMSG_DATA(cmsg), control + offset + sizeof(header), size);
+        host.msg_controllen += CMSG_SPACE(size);
+        offset += (size_t(header.cmsg_len) + 3) & ~size_t(3);
+    }
+    return 0;
+}
+
+int sendmsg32(int fd, const x86_msghdr* guest_msghdr, int flags) {
+    msghdr host_msghdr{};
+    MessageBuffers buffers;
+    int error = prepareSendMessage(host_msghdr, *guest_msghdr, buffers);
+    if (error) {
+        return error;
+    }
     return interruptible_syscall(SYS_sendmsg, fd, (u64)&host_msghdr, flags);
 }
 
-int recvmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags, x86_timespec* timeout) {
-    std::vector<iovec> host_iovecs;
-    ASSERT(n > 0);
-    std::vector<struct mmsghdr> host_mmsgs(n);
-    struct timespec host_timeout;
-    struct timespec* host_timeout_ptr = nullptr;
-    if (timeout) {
-        host_timeout = *timeout;
-        host_timeout_ptr = &host_timeout;
-    }
-
-    size_t total_iovecs = 0;
+int recvmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags, timespec* timeout) {
+    std::vector<mmsghdr> host_mmsgs(n);
+    std::vector<MessageBuffers> buffers(n);
     for (u32 i = 0; i < n; i++) {
-        total_iovecs += messages[i].header.msg_iovlen;
-    }
-    host_iovecs.reserve(total_iovecs);
-
-    for (u32 i = 0; i < n; i++) {
-        struct msghdr& host_msghdr = host_mmsgs[i].msg_hdr;
-        x86_msghdr& guest_msghdr = messages[i].header;
-        u32 size = host_iovecs.size();
-        host_iovecs.resize(size + guest_msghdr.msg_iovlen);
-        for (size_t i = 0; i < guest_msghdr.msg_iovlen; ++i) {
-            host_iovecs[size + i] = ((x86_iovec*)(u64)guest_msghdr.msg_iov)[i];
-        }
-
-        host_msghdr.msg_name = (void*)(u64)guest_msghdr.msg_name;
-        host_msghdr.msg_namelen = guest_msghdr.msg_namelen;
-        host_msghdr.msg_iov = &host_iovecs[size];
-        host_msghdr.msg_iovlen = guest_msghdr.msg_iovlen;
-        host_msghdr.msg_control = alloca(guest_msghdr.msg_controllen * 2);
-        host_msghdr.msg_controllen = guest_msghdr.msg_controllen * 2;
-        host_msghdr.msg_flags = guest_msghdr.msg_flags;
-
-        host_mmsgs[i].msg_len = messages[i].msg_len;
+        buffers[i].prepare(host_mmsgs[i].msg_hdr, messages[i].header);
     }
 
-    int result = interruptible_syscall(SYS_recvmmsg, fd, (u64)host_mmsgs.data(), n, flags, (u64)host_timeout_ptr);
+    int result = interruptible_syscall(SYS_recvmmsg, fd, (u64)host_mmsgs.data(), n, flags, (u64)timeout);
 
     if (result != -1) {
         for (int i = 0; i < result; i++) {
-            struct msghdr& host_msghdr = host_mmsgs[i].msg_hdr;
-            x86_msghdr& guest_msghdr = messages[i].header;
-            for (size_t i = 0; i < guest_msghdr.msg_iovlen; ++i) {
-                ((x86_iovec*)(u64)guest_msghdr.msg_iov)[i] = host_msghdr.msg_iov[i];
-            }
-
-            guest_msghdr.msg_namelen = host_msghdr.msg_namelen;
-            guest_msghdr.msg_controllen = host_msghdr.msg_controllen;
-            guest_msghdr.msg_flags = host_msghdr.msg_flags;
-
-            if (host_msghdr.msg_controllen) {
-                x86_cmsghdr* current_guest_cmsghdr = (x86_cmsghdr*)(u64)guest_msghdr.msg_control;
-                for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&host_msghdr); cmsg != nullptr; cmsg = CMSG_NXTHDR(&host_msghdr, cmsg)) {
-                    current_guest_cmsghdr->cmsg_level = cmsg->cmsg_level;
-                    current_guest_cmsghdr->cmsg_type = cmsg->cmsg_type;
-
-                    if (cmsg->cmsg_len) {
-                        size_t size_increase = (CMSG_LEN(0) - sizeof(x86_cmsghdr));
-                        current_guest_cmsghdr->cmsg_len = cmsg->cmsg_len - size_increase;
-                        guest_msghdr.msg_controllen -= size_increase;
-
-                        memcpy(current_guest_cmsghdr->cmsg_data, CMSG_DATA(cmsg), cmsg->cmsg_len - sizeof(struct cmsghdr));
-                        current_guest_cmsghdr = (x86_cmsghdr*)((((u64)current_guest_cmsghdr + current_guest_cmsghdr->cmsg_len) + 3) & ~3ull);
-                    }
-                }
-            }
+            copyReceivedMessage(messages[i].header, host_mmsgs[i].msg_hdr);
             messages[i].msg_len = host_mmsgs[i].msg_len;
         }
     }
 
-    if (timeout) {
-        *timeout = host_timeout;
-    }
-
     return result;
 }
 
-// Thanks FEX-Emu for these
 int sendmmsg32(int fd, x86_mmsghdr* messages, u32 n, int flags) {
-    std::vector<iovec> host_iovecs;
-    std::vector<struct mmsghdr> host_mmsgs(n);
-
-    u32 len = 0;
+    n = std::min<u32>(n, IOV_MAX);
+    std::vector<mmsghdr> host_mmsgs(n);
+    std::vector<MessageBuffers> buffers(n);
     for (u32 i = 0; i < n; i++) {
-        x86_msghdr& guest_msghdr = messages[i].header;
-        len += guest_msghdr.msg_controllen * 2;
-        for (size_t j = 0; j < guest_msghdr.msg_iovlen; ++j) {
-            host_iovecs.push_back(((x86_iovec*)(u64)(guest_msghdr.msg_iov))[j]);
-        }
-    }
-
-    std::vector<u8> buffer(len);
-    u32 current_iov = 0;
-    u32 current_controllen_offset = 0;
-    for (u32 i = 0; i < n; i++) {
-        x86_msghdr& guest_msghdr = messages[i].header;
-        struct msghdr& host_msghdr = host_mmsgs[i].msg_hdr;
-        host_mmsgs[i].msg_len = messages[i].msg_len;
-        host_msghdr.msg_name = (void*)(u64)guest_msghdr.msg_name;
-        host_msghdr.msg_namelen = guest_msghdr.msg_namelen;
-        host_msghdr.msg_controllen = guest_msghdr.msg_controllen;
-        host_msghdr.msg_flags = guest_msghdr.msg_flags;
-        host_msghdr.msg_iov = &host_iovecs.at(current_iov);
-        host_msghdr.msg_iovlen = guest_msghdr.msg_iovlen;
-        current_iov += host_msghdr.msg_iovlen;
-
-        if (guest_msghdr.msg_controllen) {
-            host_msghdr.msg_control = &buffer.at(current_controllen_offset);
-            current_controllen_offset += guest_msghdr.msg_controllen * 2;
-
-            x86_cmsghdr* current_guest_cmsghdr = (x86_cmsghdr*)(u64)guest_msghdr.msg_control;
-            struct cmsghdr* current_host_cmsghdr = (cmsghdr*)host_msghdr.msg_control;
-
-            while (current_guest_cmsghdr != nullptr) {
-                current_host_cmsghdr->cmsg_level = current_guest_cmsghdr->cmsg_level;
-                current_host_cmsghdr->cmsg_type = current_guest_cmsghdr->cmsg_type;
-
-                if (current_guest_cmsghdr->cmsg_len) {
-                    size_t size_increase = (CMSG_LEN(0) - sizeof(x86_cmsghdr));
-                    current_host_cmsghdr->cmsg_len = current_guest_cmsghdr->cmsg_len + size_increase;
-                    host_msghdr.msg_controllen += size_increase;
-                    memcpy(CMSG_DATA(current_host_cmsghdr), current_guest_cmsghdr->cmsg_data, current_guest_cmsghdr->cmsg_len - sizeof(x86_cmsghdr));
-                }
-
-                current_host_cmsghdr = CMSG_NXTHDR(&host_msghdr, current_host_cmsghdr);
-
-                if (current_guest_cmsghdr->cmsg_len < sizeof(x86_cmsghdr)) {
-                    current_guest_cmsghdr = nullptr;
-                } else {
-                    current_guest_cmsghdr = (x86_cmsghdr*)((((u64)current_guest_cmsghdr + current_guest_cmsghdr->cmsg_len) + 3) & ~3ull);
-                    if ((u64)current_guest_cmsghdr >= (u64)guest_msghdr.msg_control + guest_msghdr.msg_controllen) {
-                        current_guest_cmsghdr = nullptr;
-                    }
-                }
+        int error = prepareSendMessage(host_mmsgs[i].msg_hdr, messages[i].header, buffers[i]);
+        if (error) {
+            if (!i) {
+                return error;
             }
+            n = i;
+            break;
         }
     }
 

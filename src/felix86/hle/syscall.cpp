@@ -3649,7 +3649,7 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             break;
         }
         case felix86_x86_32_recvmmsg: {
-            result = ::recvmmsg32(arg1, (x86_mmsghdr*)arg2, arg3, arg4, (x86_timespec*)arg5);
+            result = ::recvmmsg32(arg1, (x86_mmsghdr*)arg2, arg3, arg4, (timespec*)arg5);
             break;
         }
         case felix86_x86_32_sendmmsg: {
@@ -3818,7 +3818,15 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
                 break;
             }
             case SYS_RECVMMSG: {
-                result = ::recvmmsg32(args[0], (x86_mmsghdr*)(u64)args[1], args[2], args[3], (x86_timespec*)(u64)args[4]);
+                auto* timeout = (x86_timespec*)(u64)args[4];
+                timespec host_timeout{};
+                if (timeout) {
+                    host_timeout = {(i32)timeout->tv_sec, timeout->tv_nsec};
+                }
+                result = ::recvmmsg32(args[0], (x86_mmsghdr*)(u64)args[1], args[2], args[3], timeout ? &host_timeout : nullptr);
+                if (timeout && result > 0) {
+                    *timeout = host_timeout;
+                }
                 break;
             }
             case SYS_SENDMMSG: {
