@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <fcntl.h>
 #include <linux/audit.h>
 #include <sys/mman.h>
 #include <sys/ptrace.h>
@@ -343,6 +344,18 @@ static const char* op_to_string(__ptrace_request op) {
 static int __ptrace(__ptrace_request op, pid_t pid, void* addr, void* data) {
     HOSTPTRACELOG("Running ptrace command %s on %d with addr=%lx and data=%lx", op_to_string(op), pid, (u64)addr, (u64)data);
     return ::syscall(SYS_ptrace, op, pid, addr, data);
+}
+
+static bool write_remote_memory(pid_t pid, u64 address, const void* data, size_t size) {
+    std::string path = "/proc/" + std::to_string(pid) + "/mem";
+    int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+
+    ssize_t written = pwrite(fd, data, size, address);
+    close(fd);
+    return written == (ssize_t)size;
 }
 
 static RemoteState get_remote_state(pid_t pid) {
@@ -1155,15 +1168,12 @@ i64 sys_ptrace(felix86_ptrace_request op, pid_t pid, void* addr, void* data) {
     }
     case felix86_ptrace_request::felix86_PTRACE_POKEDATA:
     case felix86_ptrace_request::felix86_PTRACE_POKETEXT: {
-        int result;
         if (tracer_mode32) {
-            // TODO: Needs using process_vm_writev, needs caution around crossing pages and splitting the write into two iovecs
-            // NOTE: peek+poke is probably not fine. A poke on aligned memory is likely atomic, while a peek+poke isn't.
-            result = -1;
-            UNIMPLEMENTED();
-        } else {
-            result = __ptrace(PTRACE_POKEDATA, pid, addr, data);
+            u32 value = (u32)(u64)data;
+            return write_remote_memory(pid, (u32)(u64)addr, &value, sizeof(value)) ? 0 : -EIO;
         }
+
+        int result = __ptrace(PTRACE_POKEDATA, pid, addr, data);
         ASSERT(result == 0 || result == -1);
         return result;
     }
