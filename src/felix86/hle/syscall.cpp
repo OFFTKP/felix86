@@ -3424,17 +3424,13 @@ void felix86_syscall32(felix86_frame* frame, u64 rip_next) {
             }
             break;
         }
-        case felix86_x86_32_clock_getres: {
+        case felix86_x86_32_clock_getres_time32: {
             timespec tp;
             x86_timespec* guest_tp = (x86_timespec*)arg2;
-            if (!guest_tp) {
-                result = -EFAULT;
-                break;
-            }
 
-            result = SYSCALL(clock_getres, arg1, &tp);
+            result = SYSCALL(clock_getres, arg1, guest_tp ? &tp : nullptr);
 
-            if (result == 0) {
+            if (result == 0 && guest_tp) {
                 *guest_tp = tp;
             }
             break;
