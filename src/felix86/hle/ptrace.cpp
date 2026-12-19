@@ -885,7 +885,12 @@ i64 sys_ptrace(felix86_ptrace_request op, pid_t pid, void* addr, void* data) {
         return ret_size;
     }
     case felix86_ptrace_request::felix86_PTRACE_GETSIGINFO: {
-        memcpy(data, &remote_state->ptrace_data.stop_info.info, tracer_mode32 ? sizeof(x86_siginfo_t) : sizeof(siginfo_t));
+        if (tracer_mode32) {
+            x86_siginfo_t guest_info = remote_state->ptrace_data.stop_info.info;
+            memcpy(data, &guest_info, sizeof(guest_info));
+        } else {
+            memcpy(data, &remote_state->ptrace_data.stop_info.info, sizeof(siginfo_t));
+        }
         return 0;
     }
     case felix86_ptrace_request::felix86_PTRACE_SETSIGINFO: {
