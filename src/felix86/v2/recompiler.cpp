@@ -929,13 +929,13 @@ SequenceResult Recompiler::compileSequenceAttempt(bool mode32, u64 rip, u64* pro
         // Make sure we factor in the safepoint for the first instruction
         u64 start_pc = index == 0 ? getBlockStart() : (u64)as.GetCursorPointer();
 
+        resetScratch();
         if (checkIfBreakpoint(rip)) {
-            emitBreakpoint(rip, start_pc, instruction.length);
-            ASSERT_MSG(index + 1 == compile_state.instructions.size(), "Block at %lx stopped before the end of its scanned instructions", start_rip);
-            break;
+            ASSERT_MSG(index == 0 && compile_state.instructions.size() == 1, "Block at %lx has a breakpoint that is not alone in its block",
+                       start_rip);
+            emitBreakpoint(rip);
         }
 
-        resetScratch();
         ASSERT(!ran_mmx_once || compile_state.side_exits.empty());
         if (index != 0) {
             const bool previous_was_fallthrough = compile_state.instructions[index - 1].flow == Flow::Inline;
@@ -1968,11 +1968,17 @@ void Recompiler::flushDirtyUpperGprs(u16 mask) {
     }
 }
 
-void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
+void Recompiler::emitBreakpoint(u64 rip) {
     int i = getBreakpointIndex(rip);
     ASSERT(i != -1);
 
     flushDirtyUpperGprs();
+
+    biscuit::Label resume;
+    biscuit::GPR rf = scratch();
+    as.LBU(rf, offsetof(ThreadState, ctx.rf), Allocations::threadStatePointer());
+    as.BNEZ(rf, &resume);
+    popScratch();
 
     writebackState();
     as.MV(a0, Allocations::threadStatePointer());
@@ -1982,10 +1988,8 @@ void Recompiler::emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length) {
     restoreState();
     backToDispatcher(compile_state.mode32, false, true);
 
-    u64 size = (u64)as.GetCursorPointer() - start_pc;
-    ASSERT(size < 1 << 12);
-    compile_state.translation_sizes[compile_state.instruction_index].x86_instruction_size = instruction_length;
-    compile_state.translation_sizes[compile_state.instruction_index].riscv_instructions_size = size;
+    as.Bind(&resume);
+    as.SB(x0, offsetof(ThreadState, ctx.rf), Allocations::threadStatePointer());
 }
 
 biscuit::FPR Recompiler::getElementFPR(ZydisDecodedOperand* operand, x86_size_e size, int element) {
@@ -2931,7 +2935,7 @@ bool Recompiler::discoverInstructions(u64 rip, bool& superblocks) {
     }
     // If a jump/ret/call/... that would end the block anyway, don't mark this block as big
     // This way if current_block_big == true we know that it doesn't end in a block-ending instruction
-    compile_state.block_big = last.flow == Flow::Inline && !checkIfBreakpoint(last.rip);
+    compile_state.block_big = last.flow == Flow::Inline;
     return !decode_failed;
 }
 

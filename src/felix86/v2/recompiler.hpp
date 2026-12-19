@@ -992,7 +992,7 @@ private:
 
     bool checkIfBreakpoint(u64 rip);
 
-    void emitBreakpoint(u64 rip, u64 start_pc, u8 instruction_length);
+    void emitBreakpoint(u64 rip);
 
     void bindSideExits(u64 rip, bool fallthrough);
 

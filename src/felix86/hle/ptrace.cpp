@@ -1447,6 +1447,7 @@ void raise_stop(StopType stop, int& sig, siginfo_t* guest_info, int event, u64 e
 
     local_state->recompiler->clearBreakpoints();
     u64 debug_control = local_state->ctx.debug_control;
+    bool resumes_on_breakpoint = false;
     for (int i = 0; i < 4; i++) {
         u8 local_enabled = (debug_control >> (i * 2)) & 0b11;
         if (local_enabled == 0b00) {
@@ -1462,10 +1463,15 @@ void raise_stop(StopType stop, int& sig, siginfo_t* guest_info, int event, u64 e
 
                 GUESTPTRACELOG("Added breakpoint at %lx", address);
                 local_state->recompiler->addBreakpoint(i, address);
+                resumes_on_breakpoint |= address == local_state->ctx.rip;
             } else {
                 WARN("Ptrace watchpoint set at %lx but watchpoints are not currently supported", address);
             }
         }
+    }
+
+    if (!resumes_on_breakpoint) {
+        local_state->ctx.rf = false;
     }
 
     if (local_state->ctx.tf != old_tf) {

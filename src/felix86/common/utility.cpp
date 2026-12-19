@@ -1693,6 +1693,7 @@ void felix86_coredump() {
 void felix86_raise_hardware_breakpoint(ThreadState* state, u64 rip, int index) {
     state->SetRip(rip);
     state->ctx.debug_status |= (1 << index);
+    state->ctx.rf = true;
     int sig = SIGTRAP;
     siginfo_t guest_info;
     memset(&guest_info, 0, sizeof(guest_info));
