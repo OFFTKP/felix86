@@ -110,12 +110,37 @@ void CodeCache::removeBlockFromPagesLocked(BlockMetadata* block) {
         auto it = page_map.find(page);
         if (it != page_map.end()) {
             std::erase(it->second, block);
+            if (it->second.empty()) {
+                page_map.erase(it);
+            }
         }
     }
 }
 
+bool CodeCache::clearSlotLocked(BlockMetadata* block) {
+    auto it = block_slots.find(block->guest_address);
+    if (it == block_slots.end() || it->second != block) {
+        return false;
+    }
+    block_slots.erase(it);
+    return true;
+}
+
+bool CodeCache::clearPublishedBlock(BlockMetadata* block) {
+    if (!lock_slots) {
+        return clearSlotLocked(block);
+    }
+    auto guard = slots_lock.lock();
+    return clearSlotLocked(block);
+}
+
 void CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block) {
-    getSlot(address).set(block);
+    if (!lock_slots) {
+        block_slots[address] = block;
+        return;
+    }
+    auto guard = slots_lock.lock();
+    block_slots[address] = block;
 }
 
 BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {

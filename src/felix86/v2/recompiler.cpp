@@ -453,14 +453,12 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
     bool mode32 = state->ctx.Mode32();
     TaggedAddress address = TaggedAddress::make(rip, mode32);
     Recompiler* recompiler = state->recompiler;
-    BlockSlot& slot = recompiler->getSlot(address);
-    BlockMetadata* metadata = slot.get();
+    BlockMetadata* metadata = code_cache.getPublishedBlock(address);
     if (metadata && recompiler->code_cache->getBlockCode(metadata) == invalid_block) {
         ASSERT(invalid_block);
         // In a shared code cache scenario a new block could've been compiled, so only clear it
         // if it's still the same pointer. And the pointer can't be reused until we enter a QS
-        // so this CAS is enough
-        bool cleared = slot.clearIf(metadata);
+        bool cleared = code_cache.clearPublishedBlock(metadata);
         if (cleared && metadata->self_validating) {
             // If it's not already patched, then invalid_block is a self-validating block
             // that jumped here because the bytes mismatched. In other cases, the self-validating
