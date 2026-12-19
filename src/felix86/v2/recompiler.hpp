@@ -574,14 +574,6 @@ struct Recompiler {
         compile_state.lock_handled = true;
     }
 
-    BlockSlot& getSlot(TaggedAddress address) {
-        return code_cache->getSlot(address);
-    }
-
-    bool blockExists(TaggedAddress address) {
-        return code_cache->blockExists(address);
-    }
-
     biscuit::GPR getFlags();
 
     u64 getImmediate(ZydisDecodedOperand* operand);
@@ -623,7 +615,7 @@ struct Recompiler {
 
         bool mode32 = state->ctx.Mode32();
         TaggedAddress address = TaggedAddress::make(rip, mode32);
-        BlockMetadata* published = getSlot(address).get();
+        BlockMetadata* published = code_cache->getPublishedBlock(address);
         if (published) {
             u64 host_address = (u64)code_cache->getBlockCode(published);
             AddressCacheEntry& entry = state->getAddressCacheEntry(rip);

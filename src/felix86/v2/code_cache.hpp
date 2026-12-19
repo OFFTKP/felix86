@@ -95,24 +95,6 @@ struct BlockMetadata {
 };
 static_assert(sizeof(BlockMetadata) == sizeof(u64) * 2);
 
-struct BlockSlot {
-    BlockMetadata* get() const {
-        return __atomic_load_n(&metadata, __ATOMIC_ACQUIRE);
-    }
-
-    void set(BlockMetadata* block) {
-        __atomic_store_n(&metadata, block, __ATOMIC_RELEASE);
-    }
-
-    bool clearIf(BlockMetadata* expected) {
-        return __atomic_compare_exchange_n(&metadata, &expected, nullptr, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-    }
-
-private:
-    BlockMetadata* metadata{};
-};
-static_assert(sizeof(BlockSlot) == sizeof(BlockMetadata*));
-
 struct CodeCachePointers {
     u64 not_mapped{};
     u64 not_read{};
@@ -167,21 +149,15 @@ struct CodeCache {
         return mapping_start + metadata->offset;
     }
 
-    BlockSlot& getSlot(TaggedAddress address) {
+    BlockMetadata* getPublishedBlock(TaggedAddress address) {
         if (!lock_slots) {
-            return block_slots[address];
+            return lookupLocked(address);
         }
         auto guard = slots_lock.lock();
-        return block_slots[address];
+        return lookupLocked(address);
     }
 
-    BlockMetadata* getPublishedBlock(TaggedAddress address) {
-        return getSlot(address).get();
-    }
-
-    bool blockExists(TaggedAddress address) {
-        return getPublishedBlock(address) != nullptr;
-    }
+    bool clearPublishedBlock(BlockMetadata* block);
 
     void addBlockToPages(BlockMetadata* block);
 
@@ -220,7 +196,7 @@ struct CodeCache {
 
         int blocks = 0;
         std::vector<BlockMetadata*> blocks_outside_range;
-        for (auto it = lower; it != upper; it++) {
+        for (auto it = lower; it != upper;) {
             const u64 page = it->first;
             blocks += std::erase_if(it->second, [&](BlockMetadata* block) {
                 if (!should_erase(block, page)) {
@@ -233,6 +209,11 @@ struct CodeCache {
                 }
                 return true;
             });
+            if (it->second.empty()) {
+                it = page_map.erase(it);
+            } else {
+                ++it;
+            }
         }
         for (BlockMetadata* block : blocks_outside_range) {
             removeBlockFromPagesLocked(block);
@@ -247,10 +228,6 @@ struct CodeCache {
     virtual BlockMetadata* copyBlock(const PublishInfo& info) = 0;
 
     virtual void clear() = 0;
-
-    [[nodiscard]] SemaphoreGuard lockLinks() {
-        return links_lock.lock();
-    }
 
     virtual u64 codeGeneration(u64 pc) const = 0;
 
@@ -289,7 +266,14 @@ protected:
 
     bool lock_slots = false;
     Semaphore slots_lock;
-    std::unordered_map<TaggedAddress, BlockSlot> block_slots{};
+    std::unordered_map<TaggedAddress, BlockMetadata*> block_slots{};
+
+    BlockMetadata* lookupLocked(TaggedAddress address) const {
+        auto it = block_slots.find(address);
+        return it == block_slots.end() ? nullptr : it->second;
+    }
+
+    bool clearSlotLocked(BlockMetadata* block);
 
     // Pointers to blocks to be linked. The top 7 bits are used to denote various flags
     // related to the block as a bitset.
