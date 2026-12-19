@@ -1200,7 +1200,8 @@ static void prepare_guest_signal(int sig, siginfo_t* guest_info, ucontext_t* uct
     // as it makes the code cleaner
     pull_registers_from_context(state, uctx);
 
-    if (Ptrace::is_traced(state)) {
+    const bool traced = Ptrace::is_traced(state);
+    if (traced) {
         int old_sig = sig;
         Ptrace::raise_stop(StopType::SignalDeliveryStop, sig, guest_info);
         if (sig == 0) {
@@ -1263,6 +1264,9 @@ static void prepare_guest_signal(int sig, siginfo_t* guest_info, ucontext_t* uct
     }
     case SignalBehavior::Ignore: {
         SIGLOG("Signal %d with ignore behavior, skipping...", sig);
+        if (traced) {
+            set_pc(uctx, state->recompiler->getRestoreState());
+        }
         restore_saved_signal_mask(state, uctx);
         return;
     }
