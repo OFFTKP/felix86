@@ -116,59 +116,6 @@ bool Config::initialize(bool ignore_envs) {
 
         if (euid != 0) {
             profiles_path = getProfilesDir();
-            if (!profiles_path.empty()) {
-                std::error_code ec;
-
-                if (!std::filesystem::exists(profiles_path / "extreme.toml", ec)) {
-                    Config extreme_config{};
-                    extreme_config.unsafe_flags = true;
-                    extreme_config.unsafe_math = true;
-                    extreme_config.always_tso = false;
-                    extreme_config.protect_pages = true;
-                    extreme_config.auto_compress = false;
-                    extreme_config.scan_ahead_multi = true;
-                    extreme_config.no_address_overflow = true;
-                    extreme_config.reduced_precision = 2;
-                    Config::save(profiles_path / "extreme.toml", extreme_config, true);
-                }
-
-                if (!std::filesystem::exists(profiles_path / "safe.toml", ec)) {
-                    Config safe_config{};
-                    safe_config.unsafe_flags = false;
-                    safe_config.unsafe_math = false;
-                    safe_config.always_tso = true;
-                    safe_config.protect_pages = true;
-                    safe_config.auto_compress = false;
-                    safe_config.scan_ahead_multi = false;
-                    safe_config.no_address_overflow = false;
-                    safe_config.reduced_precision = false;
-                    Config::save(profiles_path / "safe.toml", safe_config, true);
-                }
-
-                if (!std::filesystem::exists(profiles_path / "paranoid.toml", ec)) {
-                    Config paranoid_config{};
-                    paranoid_config.paranoid = true;
-                    paranoid_config.always_flags = true;
-                    paranoid_config.unsafe_flags = false;
-                    paranoid_config.unsafe_math = false;
-                    paranoid_config.always_tso = true;
-                    paranoid_config.protect_pages = true;
-                    paranoid_config.auto_compress = false;
-                    paranoid_config.scan_ahead_multi = false;
-                    paranoid_config.no_address_overflow = false;
-                    paranoid_config.reduced_precision = false;
-                    paranoid_config.return_address_hint = false;
-                    Config::save(profiles_path / "paranoid.toml", paranoid_config, true);
-                }
-
-                if (!std::filesystem::exists(profiles_path / "zink.toml", ec)) {
-                    Config zink_config{};
-                    zink_config.enabled_thunks = "vk,wl";
-                    zink_config.environment = "LIBGL_KOPPER_DRI2=1;MESA_LOADER_DRIVER_OVERRIDE=zink";
-                    zink_config.host_environment = "LIBGL_KOPPER_DRI2=1;MESA_LOADER_DRIVER_OVERRIDE=zink";
-                    Config::save(profiles_path / "zink.toml", zink_config, true);
-                }
-            }
         }
     }
 
