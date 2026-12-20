@@ -3,8 +3,8 @@
 
 extern const char* g_git_hash;
 
-#define YEAR "26"
-#define MONTH "12"
+#define YEAR "27"
+#define MONTH "01"
 
 const char* get_version_full() {
 #ifdef FELIX86_MONTHLY_RELEASE
