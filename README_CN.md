@@ -20,7 +20,8 @@ curl -fsSL https://install.felix86.com | bash
 欢迎加入我们的**Discord服务器**：[https://discord.gg/TgBxgFwByU](https://discord.gg/TgBxgFwByU)
 
 ## 核心特性
-- 即时 (JIT) 重编译器
+- 支持代码优化的即时 (JIT) 重编译器
+- 兼具高精度和高性能的模拟能力
 - 采用RISC-V向量扩展，支持高达AVX2的SIMD扩展
 - 支持RVA23硬件及多种可选扩展
 - 在某些情况下使用主机库以提升性能
