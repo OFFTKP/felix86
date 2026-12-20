@@ -10216,13 +10216,6 @@ static void COMIS(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstructi
         as.LI(sf, 0);
     }
 
-    // Branch-less way to compute this
-    // Explanation:
-    // We calculate if either is NaN and OR cf and zf. If either is NaN they are all set to 1's so that makes sense
-    // If it's lhs > rhs, cf pf zf are zero. So they retain their default value because
-    // - FLT operates on CF, it will be false if it's greater than
-    // - FEQ operates on ZF, it will be false if it's greater than
-    // If it's lhs == rhs, ZF gets set to 1 and CF remains 0
     biscuit::Vec vlhs = rec.getVec(&operands[0]);
     biscuit::FPR lhs = rec.scratchFPR();
     biscuit::FPR rhs;
@@ -10237,32 +10230,57 @@ static void COMIS(Recompiler& rec, u64 rip, Assembler& as, ZydisDecodedInstructi
         as.VFMV_FS(rhs, vrhs);
     }
 
+    Precision prec = sew == SEW::E32 ? Precision::S : Precision::D;
     biscuit::GPR nan_bit = rec.scratch();
     biscuit::GPR temp = rec.scratch();
+    if (!g_config.unsafe_math) {
+        biscuit::GPR lhs_class = rec.scratch();
+        biscuit::GPR rhs_class = rec.scratch();
+        constexpr u32 subnormal = (1 << 2) | (1 << 5);
+        constexpr u32 daz = 1 << 6;
+        biscuit::Label compare;
 
-    if (sew == SEW::E32) {
-        if (emit_zf)
-            as.FEQ_S(zf, lhs, rhs);
-        as.FEQ_S(temp, lhs, lhs);
-        as.FEQ_S(nan_bit, rhs, rhs);
+        as.FCLASS(lhs_class, lhs, prec);
+        as.FCLASS(rhs_class, rhs, prec);
+        as.OR(nan_bit, lhs_class, rhs_class);
+        as.ANDI(temp, nan_bit, subnormal);
+        as.BEQZ(temp, &compare);
+
+        as.LWU(temp, offsetof(ThreadState, ctx.mxcsr), Allocations::threadStatePointer());
+        as.ANDI(temp, temp, daz);
+        as.BEQZ(temp, &compare);
+
+        auto flush = [&](biscuit::FPR value, biscuit::GPR classification) {
+            biscuit::Label skip;
+            as.ANDI(classification, classification, subnormal);
+            as.BEQZ(classification, &skip);
+            if (prec == Precision::S)
+                as.FMV_W_X(value, x0);
+            else
+                as.FMV_D_X(value, x0);
+            as.Bind(&skip);
+        };
+        flush(lhs, lhs_class);
+        flush(rhs, rhs_class);
+
+        as.Bind(&compare);
+
+        as.SRLI(nan_bit, nan_bit, 8);
+        as.SNEZ(nan_bit, nan_bit);
     } else {
-        if (emit_zf)
-            as.FEQ_D(zf, lhs, rhs);
-        as.FEQ_D(temp, lhs, lhs);
-        as.FEQ_D(nan_bit, rhs, rhs);
+        as.FEQ(temp, lhs, lhs, prec);
+        as.FEQ(nan_bit, rhs, rhs, prec);
+        as.AND(nan_bit, nan_bit, temp);
+        as.XORI(nan_bit, nan_bit, 1);
+    }
+
+    if (emit_zf) {
+        as.FEQ(zf, lhs, rhs, prec);
     }
 
     if (emit_cf) {
-        if (sew == SEW::E32) {
-            as.FLT_S(cf, lhs, rhs);
-        } else {
-            as.FLT_D(cf, lhs, rhs);
-        }
+        as.FLT(cf, lhs, rhs, prec);
     }
-
-    // Combine the NaN-ness of both operands into the NaN bit
-    as.AND(nan_bit, nan_bit, temp);
-    as.XORI(nan_bit, nan_bit, 1);
 
     if (emit_pf) {
         as.SB(nan_bit, offsetof(ThreadState, ctx.pf), Allocations::threadStatePointer());
