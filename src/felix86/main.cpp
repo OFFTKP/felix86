@@ -68,7 +68,7 @@ void __attribute__((noreturn)) enter_repl();
 
 static std::string version_full = get_version_full();
 const char* argp_program_version = version_full.c_str();
-const char* argp_program_bug_address = "<https://github.com/OFFTKP/felix86/issues>";
+const char* argp_program_bug_address = "<https://github.com/felix86-emu/felix86/issues>";
 
 static const char* doc = TR("felix86 - a userspace x86 and x86_64 emulator for RISC-V");
 static char args_doc[] = "TARGET_BINARY [TARGET_ARGS...]";

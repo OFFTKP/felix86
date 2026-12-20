@@ -20,7 +20,8 @@ Documentation for developers and users can be found here: https://felix86.com/do
 Feel free to join our **Discord server**: [https://discord.felix86.com](https://discord.felix86.com)
 
 ## Features
-- Just-in-Time (JIT) recompiler
+- Optimizing just-in-Time (JIT) recompiler
+- Highly accurate and performant emulation
 - Uses the RISC-V Vector Extension for SIMD extensions up to AVX2
 - Supports RVA23 hardware and many optional extensions
 - Uses the host libraries in some cases for improved performance
