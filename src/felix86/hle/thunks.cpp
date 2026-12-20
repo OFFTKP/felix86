@@ -904,6 +904,49 @@ static void felix86_thunk_glXSwapIntervalEXT(void* guest_display, u64 drawable, 
     return host_glXSwapIntervalEXT(guestToHostDisplay(guest_display), drawable, interval);
 }
 
+static int felix86_thunk_glXGetSyncValuesOML(void* dpy, u64 drawable, int64_t* ust, int64_t* msc, int64_t* sbc) {
+    PRINTME;
+    static auto host_glXGetSyncValuesOML = (decltype(&felix86_thunk_glXGetSyncValuesOML))host_glXGetProcAddress("glXGetSyncValuesOML");
+    return host_glXGetSyncValuesOML(guestToHostDisplay(dpy), drawable, ust, msc, sbc);
+}
+
+static int felix86_thunk_glXGetMscRateOML(void* dpy, u64 drawable, int32_t* numerator, int32_t* denominator) {
+    PRINTME;
+    static auto host_glXGetMscRateOML = (decltype(&felix86_thunk_glXGetMscRateOML))host_glXGetProcAddress("glXGetMscRateOML");
+    return host_glXGetMscRateOML(guestToHostDisplay(dpy), drawable, numerator, denominator);
+}
+
+static int64_t felix86_thunk_glXSwapBuffersMscOML(void* dpy, u64 drawable, int64_t target_msc, int64_t divisor, int64_t remainder) {
+    PRINTME;
+    static auto host_glXSwapBuffersMscOML = (decltype(&felix86_thunk_glXSwapBuffersMscOML))host_glXGetProcAddress("glXSwapBuffersMscOML");
+    return host_glXSwapBuffersMscOML(guestToHostDisplay(dpy), drawable, target_msc, divisor, remainder);
+}
+
+static int felix86_thunk_glXWaitForMscOML(void* dpy, u64 drawable, int64_t target_msc, int64_t divisor, int64_t remainder, int64_t* ust, int64_t* msc,
+                                          int64_t* sbc) {
+    PRINTME;
+    static auto host_glXWaitForMscOML = (decltype(&felix86_thunk_glXWaitForMscOML))host_glXGetProcAddress("glXWaitForMscOML");
+    return host_glXWaitForMscOML(guestToHostDisplay(dpy), drawable, target_msc, divisor, remainder, ust, msc, sbc);
+}
+
+static int felix86_thunk_glXWaitForSbcOML(void* dpy, u64 drawable, int64_t target_sbc, int64_t* ust, int64_t* msc, int64_t* sbc) {
+    PRINTME;
+    static auto host_glXWaitForSbcOML = (decltype(&felix86_thunk_glXWaitForSbcOML))host_glXGetProcAddress("glXWaitForSbcOML");
+    return host_glXWaitForSbcOML(guestToHostDisplay(dpy), drawable, target_sbc, ust, msc, sbc);
+}
+
+static void felix86_thunk_glXBindTexImageEXT(void* dpy, u64 drawable, int buffer, const int* attrib_list) {
+    PRINTME;
+    static auto host_glXBindTexImageEXT = (decltype(&felix86_thunk_glXBindTexImageEXT))host_glXGetProcAddress("glXBindTexImageEXT");
+    return host_glXBindTexImageEXT(guestToHostDisplay(dpy), drawable, buffer, attrib_list);
+}
+
+static void felix86_thunk_glXReleaseTexImageEXT(void* dpy, u64 drawable, int buffer) {
+    PRINTME;
+    static auto host_glXReleaseTexImageEXT = (decltype(&felix86_thunk_glXReleaseTexImageEXT))host_glXGetProcAddress("glXReleaseTexImageEXT");
+    return host_glXReleaseTexImageEXT(guestToHostDisplay(dpy), drawable, buffer);
+}
+
 static void felix86_thunk_glDebugMessageCallback(void* callback, void* userParam) {
     LOG("Registered host callback with glDebugMessageCallback, ignoring");
 }
@@ -993,6 +1036,13 @@ void* get_custom_glx_thunk(const std::string& name) {
     MAP(glXQueryRendererIntegerMESA);
     MAP(glXQueryRendererStringMESA);
     MAP(glXSwapIntervalEXT);
+    MAP(glXGetSyncValuesOML);
+    MAP(glXGetMscRateOML);
+    MAP(glXSwapBuffersMscOML);
+    MAP(glXWaitForMscOML);
+    MAP(glXWaitForSbcOML);
+    MAP(glXBindTexImageEXT);
+    MAP(glXReleaseTexImageEXT);
 
     return nullptr;
 #undef MAP
