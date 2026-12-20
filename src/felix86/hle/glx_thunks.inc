@@ -60,3 +60,11 @@ X("libGLX.so", glXGetSwapIntervalMESA, d_)
 
 // GLX_SGI_swap_control
 X("libGLX.so", glXSwapIntervalSGI, d_d)
+
+X("libGLX.so", glXGetSyncValuesOML, d_qqqqq)
+X("libGLX.so", glXGetMscRateOML, d_qqqq)
+X("libGLX.so", glXSwapBuffersMscOML, q_qqqqq)
+X("libGLX.so", glXWaitForMscOML, d_qqqqqqqq)
+X("libGLX.so", glXWaitForSbcOML, d_qqqqqq)
+X("libGLX.so", glXBindTexImageEXT, v_qqdq)
+X("libGLX.so", glXReleaseTexImageEXT, v_qqd)
