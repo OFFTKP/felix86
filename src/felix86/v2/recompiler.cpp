@@ -646,11 +646,6 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
     } while (result != SequenceResult::Compiled);
     compile_state.superblocks_disabled = false;
 
-    if (state->single_step_mode == SingleStepMode::PtraceSinglestep) {
-        state->single_step_mode = SingleStepMode::None;
-        compile_state.single_step_mode = SingleStepMode::None;
-    }
-
     const u64 block_host_address = (u64)code_cache->getBlockCode(published);
     const u64 host_address_end = block_host_address + info.size;
     code_cache->addHostPcLookup(host_address_end - 1, published);
@@ -663,6 +658,12 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
 
     // If other blocks were waiting for this block to be linked, link them now
     expirePendingLinks(address);
+
+    if (state->single_step_mode == SingleStepMode::PtraceSinglestep) {
+        state->single_step_mode = SingleStepMode::None;
+        compile_state.single_step_mode = SingleStepMode::None;
+        setPendingCacheClear(state);
+    }
 
     if (g_config.gdb) {
         const TranslationSize* translation_sizes = published->translation_sizes;
