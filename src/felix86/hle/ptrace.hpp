@@ -111,6 +111,7 @@ struct PtraceData {
     struct {
         int cont_type;
         bool siginfo_changed;
+        bool needs_flush;
     } injected;
 };
 
