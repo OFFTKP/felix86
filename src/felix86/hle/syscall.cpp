@@ -466,6 +466,9 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
             result = SYSCALL(personality, persona & ~PER_LINUX32);
             if (result >= 0) {
                 state->persona = persona;
+                if (g_config.guest_memory_tracking_enabled && ((old_persona ^ persona) & READ_IMPLIES_EXEC)) {
+                    state->recompiler->setPendingCacheClear(state);
+                }
                 result = old_persona;
             }
         }

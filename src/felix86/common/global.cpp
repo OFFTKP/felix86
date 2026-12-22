@@ -107,6 +107,9 @@ void ProcessGlobals::initialize() {
     g_gdbjit = std::make_unique<GDBJIT>();
 
     perf = std::make_unique<Perf>();
+    if (g_config.shared_code_cache && !shared_code_cache) {
+        shared_code_cache = new SharedCodeCache();
+    }
 
     memset(cas128_locks, 0, sizeof(cas128_locks));
 
@@ -125,6 +128,10 @@ void ProcessGlobals::initialize() {
 
 void ProcessGlobals::before_fork() {
     Recompiler* recompiler = ThreadState::Get()->recompiler;
+    if (shared_code_cache) {
+        ASSERT(ThreadState::Get()->IsOffline());
+        shared_code_cache->lockSegmentsBeforeFork();
+    }
     g_mapper->lock_before_fork();
     states_lock.lock_before_fork();
     symbols_lock.lock_before_fork();
@@ -144,6 +151,9 @@ void ProcessGlobals::after_fork_child() {
     symbols_lock.unlock_after_fork();
     states_lock.unlock_after_fork();
     g_mapper->unlock_after_fork();
+    if (shared_code_cache) {
+        shared_code_cache->unlockSegmentsAfterFork();
+    }
     Logger::afterForkChild();
 }
 
@@ -156,6 +166,9 @@ void ProcessGlobals::after_fork_parent() {
     symbols_lock.unlock_after_fork();
     states_lock.unlock_after_fork();
     g_mapper->unlock_after_fork();
+    if (shared_code_cache) {
+        shared_code_cache->unlockSegmentsAfterFork();
+    }
 }
 
 #define X(ext) bool Extensions::ext = false;

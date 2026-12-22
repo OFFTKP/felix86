@@ -82,6 +82,14 @@ struct RWLock {
         inner = {};
     }
 
+    void lock_exclusive_before_fork() {
+        inner.write_lock();
+    }
+
+    void unlock_exclusive_after_fork() {
+        inner.write_unlock();
+    }
+
 private:
     decent_rwlock_t inner{};
 };

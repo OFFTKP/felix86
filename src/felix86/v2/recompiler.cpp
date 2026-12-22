@@ -18,6 +18,7 @@
 #include "felix86/common/global.hpp"
 #include "felix86/common/optimization_guard.hpp"
 #include "felix86/common/perf.hpp"
+#include "felix86/common/qsbr.hpp"
 #include "felix86/common/state.hpp"
 #include "felix86/common/types.hpp"
 #include "felix86/common/utility.hpp"
@@ -388,7 +389,7 @@ static int liCost(u64 imm) {
     return counter.GetCodeBuffer().GetSizeInBytes() / 4;
 }
 
-Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
+Recompiler::Recompiler(bool relocatable, bool use_shared_cache) : relocatable(relocatable) {
     staging_buffer = mmap(nullptr, staging_buffer_size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     ASSERT_MSG(staging_buffer != MAP_FAILED, "Failed to map staging buffer with %d", errno);
 
@@ -399,7 +400,8 @@ Recompiler::Recompiler(bool relocatable) : relocatable(relocatable) {
     }
     as.EnableOptimization(Optimization::UseBitManipulation);
 
-    useCodeCache(createPrivateCodeCache());
+    shared_cache = use_shared_cache ? g_process_globals.shared_code_cache : nullptr;
+    code_cache = hasSharedCache() ? shared_cache : createPrivateCodeCache();
 }
 
 Recompiler::~Recompiler() {
@@ -415,8 +417,35 @@ CodeCache* Recompiler::createPrivateCodeCache() {
     return cache;
 }
 
-void Recompiler::useCodeCache(CodeCache* cache) {
-    code_cache = cache;
+bool Recompiler::needsPrivateCodeCache(ThreadState* state) const {
+    return g_config.single_step || state->single_step_mode != SingleStepMode::None || hasEnabledBreakpoints() ||
+           (g_config.guest_memory_tracking_enabled && (state->persona & READ_IMPLIES_EXEC));
+}
+
+bool Recompiler::hasEnabledBreakpoints() const {
+    for (const auto& [enabled, address] : breakpoints) {
+        if (enabled) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Recompiler::selectCodeCache(bool use_private) {
+    if (use_private) {
+        clearAddressCache();
+        QSBR::mark_offline();
+        if (private_cache) {
+            private_cache->clear();
+        } else {
+            createPrivateCodeCache();
+        }
+        code_cache = private_cache;
+    } else {
+        QSBR::mark_online();
+        code_cache = shared_cache;
+        clearAddressCache();
+    }
 }
 
 // Note: This function is important. When we invalidate a block range, our choices are either iterate every block that links
@@ -483,7 +512,7 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
         entry.host = -1ull;
     }
 
-    if (linked_block) {
+    if (linked_block && recompiler->isUsingPrivateCache()) {
         // This was jumped to by a link. We need to unlink the caller so it doesn't jump here again.
         ASSERT_MSG(recompiler->isInJitCode((u64)linked_block - sizeof(u32)), "Link from %p is not in the code cache", linked_block);
 
@@ -528,15 +557,19 @@ void Recompiler::invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_
             recompiler->addPendingLink(link_location, address, return_hint);
         }
         recompiler->code_cache->flushCode((u64)link_location, (u64)link_location + 4096);
+    } else if (linked_block && invalid_block && recompiler->isInJitCode((u64)linked_block)) {
+        recompiler->shared_cache->relinkInvalidatedSite(linked_block, invalid_block);
     } else {
         // The dispatcher makes sure the third argument is set to 0 if we get here not from a link
     }
 }
 
 void Recompiler::clearCodeCache(ThreadState* state) {
-    WARN("Clearing cache on thread %u", gettid());
     state->pending_cache_clear = false;
-    code_cache->clear();
+    if (isUsingPrivateCache()) {
+        WARN("Clearing cache on thread %u", gettid());
+        code_cache->clear();
+    }
     clearAddressCache();
 }
 
@@ -629,6 +662,13 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
             published = publishBlock(info, protect_end);
             if (!published) {
                 result = SequenceResult::Modified;
+            } else {
+                FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedCacheWriteLockTime);
+                const u64 code = (u64)code_cache->getBlockCode(published);
+                const u64 generation = isUsingSharedCache() ? shared_cache->codeGeneration(code) : 0;
+                if (!code_cache->setPublishedBlock(address, published, generation)) {
+                    result = SequenceResult::SegmentRetired;
+                }
             }
         }
 
@@ -649,19 +689,17 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
 
     const u64 block_host_address = (u64)code_cache->getBlockCode(published);
     const u64 host_address_end = block_host_address + info.size;
-    code_cache->addHostPcLookup(host_address_end - 1, published);
-
-    {
-        FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedCacheWriteLockTime);
-        code_cache->setPublishedBlock(address, published);
-    }
 
     AddressCacheEntry& entry = state->getAddressCacheEntry(start_rip);
     entry.host = block_host_address;
     entry.guest = address;
 
     // If other blocks were waiting for this block to be linked, link them now
-    expirePendingLinks(address);
+    if (isUsingPrivateCache()) {
+        expirePendingLinks(address);
+    } else {
+        shared_cache->linkPendingSites(address, published);
+    }
 
     if (state->single_step_mode == SingleStepMode::PtraceSinglestep) {
         state->single_step_mode = SingleStepMode::None;
@@ -755,6 +793,7 @@ BlockMetadata* Recompiler::publishBlock(PublishInfo& info, u64 protect_end) {
         published = code_cache->copyBlock(info);
         ASSERT(published);
     }
+    code_cache->addHostPcLookup((u64)code_cache->getBlockCode(published) + info.size - 1, published);
     code_cache->addBlockToPages(published);
 
     if (compile_state.track_smc && g_mapper->check_smc_trackers(info.guest_rip, protect_end - info.guest_rip, compile_state.smc_trackers)) {
@@ -3795,6 +3834,11 @@ void Recompiler::linkPublishedBlock(const BlockMetadata* metadata, const Publish
     }
 
     u8* code = code_cache->getBlockCode(metadata);
+    if (isUsingSharedCache()) {
+        shared_cache->linkSites(code, info.size, compile_state.link_sites);
+        return;
+    }
+
     for (const LinkSite& site : compile_state.link_sites) {
         ASSERT(site.offset + 2 * sizeof(u32) <= info.size);
         u8* link_location = code + site.offset;
@@ -4605,6 +4649,10 @@ void Recompiler::emitSelfValidation(biscuit::Label* expected_bytes) {
 }
 
 void Recompiler::lockCodeCachesBeforeFork() {
+    CodeCache* shared = g_process_globals.shared_code_cache;
+    if (shared) {
+        shared->lockBeforeFork();
+    }
     if (private_cache) {
         private_cache->lockBeforeFork();
     }
@@ -4613,6 +4661,10 @@ void Recompiler::lockCodeCachesBeforeFork() {
 void Recompiler::unlockCodeCachesAfterFork() {
     if (private_cache) {
         private_cache->unlockAfterFork();
+    }
+    CodeCache* shared = g_process_globals.shared_code_cache;
+    if (shared) {
+        shared->unlockAfterFork();
     }
 }
 
@@ -4637,8 +4689,14 @@ void Recompiler::invalidateRangeGlobal(u64 start, u64 end, const char* reason, I
         max = std::max(max, (u64)cache->getBlockArea() + cache->getBlockAreaSize());
     };
 
+    CodeCache* shared = g_process_globals.shared_code_cache;
+    if (shared) {
+        invalidate(shared);
+    }
+
     for (ThreadState* state : g_process_globals.states) {
-        if (CodeCache* private_code_cache = state->recompiler->getPrivateCodeCache()) {
+        CodeCache* private_code_cache = state->recompiler->getPrivateCodeCache();
+        if (private_code_cache) {
             invalidate(private_code_cache);
         }
     }

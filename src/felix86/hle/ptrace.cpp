@@ -76,11 +76,11 @@ struct RemoteState {
         HOSTPTRACELOG("Commiting remote state (%lx) to %d", (u64)remote_state, pid);
         iovec local, remote;
         local.iov_base = &data;
-        local.iov_len = sizeof(ThreadState);
+        local.iov_len = writeback_size;
         remote.iov_base = remote_state;
-        remote.iov_len = sizeof(ThreadState);
+        remote.iov_len = writeback_size;
         int result = syscall(SYS_process_vm_writev, pid, &local, 1, &remote, 1, 0);
-        ASSERT(result == sizeof(ThreadState));
+        ASSERT(result == writeback_size);
         release();
     }
 
@@ -93,6 +93,8 @@ struct RemoteState {
     }
 
 private:
+    static constexpr size_t writeback_size = offsetof(ThreadState, local_qsbr_epoch);
+
     ThreadState data;
     void* remote_state = nullptr;
     pid_t pid = 0;
@@ -620,6 +622,9 @@ int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
                         // If it's synchronous we can't defer it however
                         bool is_sigign_or_sigdfl = handler == (u64)SIG_IGN || handler == (u64)SIG_DFL;
                         bool is_synchronous = tracee_siginfo.si_code > 0 && (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGTRAP);
+                        u8* safepoint_page = (u8*)((ThreadState*)remote_state.get())->getDeferredFaultPage();
+                        bool is_safepoint = sig == SIGSEGV && tracee_siginfo.si_code == SEGV_ACCERR && tracee_siginfo.si_addr >= safepoint_page &&
+                                            tracee_siginfo.si_addr < safepoint_page + deferred_fault_page_offset;
                         if (!is_synchronous) {
                             synchronous_pids.erase(pid);
                         }
@@ -648,7 +653,7 @@ int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
                                 // They will become unblocked at the end of the signal handler as it restores the mask from context
                                 r = __ptrace(PTRACE_SETSIGMASK, pid, (void*)sizeof(u64), &full_mask);
                                 ASSERT(r == 0);
-                            } else {
+                            } else if (!is_safepoint) {
                                 // If the signal is synchronous and guest signal handler is null, it may be a safepoint
                                 // or other emulator sided signal. If not, we need to break of the wait loop
                                 // and let the tracer observe the signal, because we can't defer synchronous signals
@@ -1454,6 +1459,7 @@ void raise_stop(StopType stop, int& sig, siginfo_t* guest_info, int event, u64 e
 
                 GUESTPTRACELOG("Added breakpoint at %lx", address);
                 local_state->recompiler->addBreakpoint(i, address);
+                local_state->recompiler->setPendingCacheClear(local_state);
             } else {
                 WARN("Ptrace watchpoint set at %lx but watchpoints are not currently supported", address);
             }

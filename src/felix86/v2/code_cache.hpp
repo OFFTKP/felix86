@@ -153,7 +153,7 @@ struct CodeCache {
         if (!lock_slots) {
             return lookupLocked(address);
         }
-        auto guard = slots_lock.lock();
+        auto guard = slots_lock.lock_read();
         return lookupLocked(address);
     }
 
@@ -163,7 +163,7 @@ struct CodeCache {
 
     void removeBlockFromPages(BlockMetadata* block);
 
-    void setPublishedBlock(TaggedAddress address, BlockMetadata* block);
+    [[nodiscard]] bool setPublishedBlock(TaggedAddress address, BlockMetadata* block, u64 generation);
 
     void addHostPcLookup(u64 last_host_byte, BlockMetadata* block) {
         auto guard = host_pc_lock.lock();
@@ -265,7 +265,7 @@ protected:
     CodeCachePointers pointers{};
 
     bool lock_slots = false;
-    Semaphore slots_lock;
+    RWLock slots_lock;
     std::unordered_map<TaggedAddress, BlockMetadata*> block_slots{};
 
     BlockMetadata* lookupLocked(TaggedAddress address) const {

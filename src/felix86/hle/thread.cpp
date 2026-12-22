@@ -43,7 +43,8 @@ static void pthread_handler_impl(void* args, void* host_stack) {
         finished = &copy_me->new_tid;
     }
 
-    ThreadState* state = ThreadState::Create(clone_args.parent_state);
+    const bool use_shared_cache = (clone_args.guest_flags & CLONE_THREAD) && clone_args.parent_state->recompiler->hasSharedCache();
+    ThreadState* state = ThreadState::Create(clone_args.parent_state, use_shared_cache);
     state->host_stack = host_stack;
     bool trace_clone = state->ptrace_data.constants.flags & PTRACE_O_TRACECLONE;
     if (!trace_clone) {

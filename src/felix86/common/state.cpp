@@ -25,7 +25,7 @@ void ThreadState::Set(ThreadState* state) {
     set_thread_state(state);
 }
 
-ThreadState* ThreadState::Create(ThreadState* copy_state) {
+ThreadState* ThreadState::Create(ThreadState* copy_state, bool use_shared_cache) {
     // Allocating the address cache near the ThreadState allows us to access it with a LUI+ADDI+ADD
     // Allocate an extra page before ThreadState which will be used for signal deferring
     const u64 total_size = address_cache_size + sizeof(ThreadState) + deferred_fault_page_offset;
@@ -37,7 +37,7 @@ ThreadState* ThreadState::Create(ThreadState* copy_state) {
     ASSERT(real_memory != MAP_FAILED);
     u8* state_location = (u8*)real_memory + address_cache_offset;
     ThreadState* state = new (state_location) ThreadState;
-    state->recompiler = new Recompiler;
+    state->recompiler = new Recompiler(false, use_shared_cache);
     u32 tid = gettid();
     VERBOSE("ThreadState* for %d is %lx", tid, (u64)state);
     memset(&state->ptrace_data, 0, sizeof(state->ptrace_data));

@@ -41,7 +41,7 @@ bool QSBR::is_all_past_epoch(u64 target) {
 
 void QSBR::wait_all_past_epoch(u64 target) {
     // This function assumes you already checked is_all_past_epoch manually, so it pokes immediately
-    mark_offline();
+    ASSERT(ThreadState::Get()->IsOffline());
     poke_threads(target);
     for (u32 i = 0; !is_all_past_epoch(target); i++) {
         if (i < 64) {
@@ -51,12 +51,13 @@ void QSBR::wait_all_past_epoch(u64 target) {
         } else if (i < 128) {
             sched_yield();
         } else {
-            WARN("Thread is sleeping during wait_all_past_epoch");
+            if (i == 128) {
+                WARN("Thread is sleeping during wait_all_past_epoch");
+            }
             timespec ts{0, 100000};
             nanosleep(&ts, nullptr);
         }
     }
-    mark_online();
 }
 
 void QSBR::poke_threads(u64 target) {

@@ -130,17 +130,22 @@ bool CodeCache::clearPublishedBlock(BlockMetadata* block) {
     if (!lock_slots) {
         return clearSlotLocked(block);
     }
-    auto guard = slots_lock.lock();
+    auto guard = slots_lock.lock_write();
     return clearSlotLocked(block);
 }
 
-void CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block) {
+bool CodeCache::setPublishedBlock(TaggedAddress address, BlockMetadata* block, u64 generation) {
     if (!lock_slots) {
         block_slots[address] = block;
-        return;
+        return true;
     }
-    auto guard = slots_lock.lock();
+
+    auto guard = slots_lock.lock_write();
+    if (isCodeRuined((u64)getBlockCode(block), generation)) {
+        return false;
+    }
     block_slots[address] = block;
+    return true;
 }
 
 BlockMetadata* CodeCache::getBlockByHostPc(u64 host_pc) {
@@ -209,13 +214,13 @@ u64 CodeCache::getGuestRip(BlockMetadata* block, u64 host_pc, u32* index) {
 void CodeCache::lockBeforeFork() {
     links_lock.lock_before_fork();
     page_map_lock.lock_before_fork();
-    slots_lock.lock_before_fork();
+    slots_lock.lock_exclusive_before_fork();
     host_pc_lock.lock_before_fork();
 }
 
 void CodeCache::unlockAfterFork() {
     host_pc_lock.unlock_after_fork();
-    slots_lock.unlock_after_fork();
+    slots_lock.unlock_exclusive_after_fork();
     page_map_lock.unlock_after_fork();
     links_lock.unlock_after_fork();
 }

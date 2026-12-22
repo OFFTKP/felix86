@@ -485,7 +485,7 @@ void Emulator::Start() {
 }
 
 void Emulator::StartTest(const TestConfig& config, u64 stack) {
-    ThreadState* main_state = ThreadState::Create(nullptr);
+    ThreadState* main_state = ThreadState::Create(nullptr, false);
     main_state->ctx.cs = config.mode32 ? 0x23 : 0x33;
     main_state->SetGpr(X86_REF_RSP, stack);
     main_state->SetRip(config.entrypoint);

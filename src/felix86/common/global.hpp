@@ -15,6 +15,7 @@
 struct Filesystem;
 struct GDBJIT;
 struct Perf;
+struct SharedCodeCache;
 struct ThreadState;
 
 struct MappedRegion {
@@ -50,6 +51,7 @@ struct ProcessGlobals {
     std::map<u64, MappedRegion> mapped_regions{};
     std::map<u64, Symbol> symbols{};
     std::unique_ptr<Perf> perf;
+    SharedCodeCache* shared_code_cache = nullptr;
 
     // For cmpxchg16b
     u32 cas128_locks[256];

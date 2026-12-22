@@ -19,6 +19,7 @@
 #include "felix86/v2/code_cache.hpp"
 #include "felix86/v2/optimizer.hpp"
 #include "felix86/v2/scratch_allocator.hpp"
+#include "felix86/v2/shared_code_cache.hpp"
 
 #define FELIX86_HINT_GP 0x86
 #define FELIX86_HINT_INT_GP 0x1d
@@ -42,6 +43,7 @@ enum class SequenceResult {
     // We predict what the instruction widths will be like (because we don't know until we emit the code)
     // and if our prediction breaks we need to try to compile again
     WidthsMisprediction,
+    SegmentRetired,
 };
 
 struct AllocatedX87Reg {
@@ -246,7 +248,7 @@ struct Recompiler {
     // Relocatable means only emit position independent code
     // This is disabled by default as it is worse for performance since it also disables linking
     // But enabled for some utilities like the instruction generator so that the code is always the same
-    explicit Recompiler(bool relocatable = false);
+    explicit Recompiler(bool relocatable = false, bool use_shared_cache = true);
     ~Recompiler();
     Recompiler(const Recompiler&) = delete;
     Recompiler& operator=(const Recompiler&) = delete;
@@ -612,6 +614,13 @@ struct Recompiler {
             clearCodeCache(state);
         }
 
+        if (hasSharedCache()) {
+            const bool use_private = needsPrivateCodeCache(state);
+            if (use_private != isUsingPrivateCache()) {
+                selectCodeCache(use_private);
+            }
+        }
+
         if (!isAddressable(rip)) {
             return code_cache->getPointers().not_mapped;
         }
@@ -712,8 +721,12 @@ struct Recompiler {
         as.JALR(t4);
     }
 
+    bool hasSharedCache() const {
+        return shared_cache != nullptr;
+    }
+
     bool isInThunkArea(u64 pc) const {
-        return code_cache->isInThunkArea(pc);
+        return (hasSharedCache() && shared_cache->isInThunkArea(pc)) || (private_cache && private_cache->isInThunkArea(pc));
     }
 
     void pushCalltrace() {
@@ -1031,11 +1044,24 @@ private:
 
     bool elideZext32(x86_ref_e ref);
 
+    bool isUsingPrivateCache() const {
+        return code_cache == private_cache;
+    }
+
+    bool isUsingSharedCache() const {
+        return code_cache == shared_cache;
+    }
+
     CodeCache* createPrivateCodeCache();
 
-    void useCodeCache(CodeCache* cache);
+    bool hasEnabledBreakpoints() const;
+
+    bool needsPrivateCodeCache(ThreadState* state) const;
+
+    void selectCodeCache(bool use_private);
 
     CodeCache* code_cache = nullptr;
+    SharedCodeCache* shared_cache = nullptr;
     CodeCache* private_cache = nullptr;
     biscuit::Assembler as{};
     ZydisDecoder decoder{};

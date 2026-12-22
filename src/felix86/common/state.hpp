@@ -571,7 +571,7 @@ struct ThreadState {
         return ctx.GetFlags();
     }
 
-    static ThreadState* Create(ThreadState* copy_state = nullptr);
+    static ThreadState* Create(ThreadState* copy_state = nullptr, bool use_shared_cache = true);
 
     static void Set(ThreadState* state);
 
