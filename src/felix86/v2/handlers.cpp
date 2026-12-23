@@ -16428,7 +16428,8 @@ FAST_HANDLE(VPERM2I128) {
     biscuit::Vec src1 = rec.getVec(&operands[1]);
     biscuit::Vec src2 = rec.getVec(&operands[2]);
     u64 imm = rec.getImmediate(&operands[3]);
-    biscuit::Vec result = rec.scratchVec();
+    biscuit::Vec dst = rec.getVec(&operands[0]);
+    biscuit::Vec result = dst != src1 && dst != src2 ? dst : rec.scratchVec();
     bool zero_low = imm & 0b1000;
     bool zero_high = imm & 0b1000'0000;
     u8 low = imm & 0b11;
