@@ -266,6 +266,21 @@ X("libvulkan.so", vkGetDeviceGroupPresentCapabilitiesKHR, d_qq)
 X("libvulkan.so", vkGetDeviceGroupSurfacePresentModesKHR, d_qqq)
 X("libvulkan.so", vkGetPhysicalDevicePresentRectanglesKHR, d_qqqq)
 
+// VK_KHR_display
+X("libvulkan.so", vkCreateDisplayModeKHR, d_qqqxq)
+X("libvulkan.so", vkCreateDisplayPlaneSurfaceKHR, d_qqxq)
+X("libvulkan.so", vkGetDisplayModePropertiesKHR, d_qqqq)
+X("libvulkan.so", vkGetDisplayPlaneCapabilitiesKHR, d_qqdq)
+X("libvulkan.so", vkGetDisplayPlaneSupportedDisplaysKHR, d_qdqq)
+X("libvulkan.so", vkGetPhysicalDeviceDisplayPlanePropertiesKHR, d_qqq)
+X("libvulkan.so", vkGetPhysicalDeviceDisplayPropertiesKHR, d_qqq)
+
+// VK_KHR_get_display_properties2
+X("libvulkan.so", vkGetDisplayModeProperties2KHR, d_qqqq)
+X("libvulkan.so", vkGetDisplayPlaneCapabilities2KHR, d_qqq)
+X("libvulkan.so", vkGetPhysicalDeviceDisplayPlaneProperties2KHR, d_qqq)
+X("libvulkan.so", vkGetPhysicalDeviceDisplayProperties2KHR, d_qqq)
+
 // VK_KHR_display_swapchain
 X("libvulkan.so", vkCreateSharedSwapchainsKHR, d_qdqqq)
 
