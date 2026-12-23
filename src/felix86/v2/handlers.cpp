@@ -2148,6 +2148,11 @@ FAST_HANDLE(CMP) {
     bool needs_any_flag = needs_cf || needs_of || needs_pf || needs_sf || needs_zf || needs_af;
     if (!needs_any_flag) {
         // Same as TEST, don't warn here
+        for (int i = 0; i < 2; i++) {
+            if (operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+                rec.getGPR(&operands[i]);
+            }
+        }
         return;
     }
 
@@ -4694,6 +4699,11 @@ FAST_HANDLE(TEST) {
     if (!needs_any_flag) {
         // Weirdly enough some x86 programs run test al, al and use no flags and overwrite them right after
         // Unsure if this is some sort of special nop or something, but in any case we don't warn about this
+        for (int i = 0; i < 2; i++) {
+            if (operands[i].type == ZYDIS_OPERAND_TYPE_MEMORY) {
+                rec.getGPR(&operands[i]);
+            }
+        }
         return;
     }
 
