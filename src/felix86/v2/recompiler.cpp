@@ -4067,9 +4067,16 @@ biscuit::GPR Recompiler::getCond(int cond) {
     return reg;
 }
 
+bool Recompiler::canSkipTso() const {
+    return g_is_single_thread || Extensions::TSO || (g_config.no_tso_stack && compile_state.instruction_on_stack && !g_config.paranoid);
+}
+
 bool Recompiler::needsTsoFence() const {
-    return !g_is_single_thread && !Extensions::TSO && !(g_config.no_tso_stack && compile_state.instruction_on_stack && !g_config.paranoid) &&
-           (g_config.always_tso || (g_config.volatile_metadata && g_volatile.AdrIsVolatile(compile_state.rip)));
+    return !canSkipTso() && (g_config.always_tso || (g_config.volatile_metadata && g_volatile.AdrIsVolatile(compile_state.rip)));
+}
+
+bool Recompiler::needsTsoStoreFence() const {
+    return needsTsoFence() || (g_config.only_store_tso && !canSkipTso());
 }
 
 void Recompiler::readMemory(biscuit::GPR dest, biscuit::GPR address, i64 offset, x86_size_e size) {
@@ -4197,7 +4204,7 @@ void Recompiler::readMemory(biscuit::Vec vec, biscuit::GPR address, int size) {
 }
 
 void Recompiler::writeMemory(biscuit::GPR src, biscuit::GPR address, i64 offset, x86_size_e size) {
-    if (needsTsoFence()) {
+    if (needsTsoStoreFence()) {
         as.FENCE(FenceOrder::RW, FenceOrder::W);
     }
 
