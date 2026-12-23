@@ -1,3 +1,6 @@
+#include <map>
+#include <string>
+#include <utility>
 #include <sys/mman.h>
 #include "felix86/common/frame.hpp"
 #include "felix86/common/global.hpp"
@@ -502,7 +505,15 @@ static void enter_dispatcher_for_callback(ThreadState* state) {
     VERBOSE("Finished callback %lx", rip);
 }
 
+static std::map<std::pair<const void*, std::string>, void*> callback_trampolines;
+
 void* ABIMadness::hostToGuestTrampoline(const char* signature, const void* guest_function) {
+    auto guard = g_process_globals.thunks_lock.lock();
+    void*& cached = callback_trampolines[{guest_function, signature}];
+    if (cached) {
+        return cached;
+    }
+
     // We need custom guest code and custom host code
     u8* const x86_code = g_thunk_storage.allocateX86Storage(16);
     u8* curr = x86_code;
@@ -699,5 +710,6 @@ void* ABIMadness::hostToGuestTrampoline(const char* signature, const void* guest
     memcpy(riscv_mem, staging_buffer, riscv_size);
 
     flush_icache_global((u64)riscv_mem, (u64)riscv_mem + riscv_size);
+    cached = riscv_mem;
     return riscv_mem;
 }
