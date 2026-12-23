@@ -236,7 +236,7 @@ static void setupMainStack(ThreadState* state) {
     // It's important to calculate this because the RSP final
     // value needs to be aligned to 16 bytes
     int pointer_size = mode32 ? 4 : 8;
-    u16 size_needed = (2 * pointer_size) * auxv_count + // aux vector entries
+    u64 size_needed = (2 * pointer_size) * auxv_count + // aux vector entries
                       pointer_size +                    // null terminator
                       envc * pointer_size +             // envp
                       pointer_size +                    // null terminator
