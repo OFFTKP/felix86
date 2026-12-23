@@ -14169,22 +14169,20 @@
         "disassembly": "vpermilpd ymm1, ymm2, [rdi]"
     },
     "c4e36d06cb00": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x2(2), none",
-            "VMV1R.V         xmm1, v2"
+            "VMV1R.V         xmm1, xmm2",
+            "VSLIDEUP.VI     xmm1, xmm2, 0x2(2), none"
         ],
         "disassembly": "vperm2f128 ymm1, ymm2, ymm3, 0x00"
     },
     "c4e36d46cb00": {
-        "instruction_count": 4,
+        "instruction_count": 3,
         "expected_asm": [
             "VSETIVLI        zero, 4, e64, m1, tu, mu",
-            "VMV1R.V         v2, xmm2",
-            "VSLIDEUP.VI     v2, xmm2, 0x2(2), none",
-            "VMV1R.V         xmm1, v2"
+            "VMV1R.V         xmm1, xmm2",
+            "VSLIDEUP.VI     xmm1, xmm2, 0x2(2), none"
         ],
         "disassembly": "vperm2i128 ymm1, ymm2, ymm3, 0x00"
     },
