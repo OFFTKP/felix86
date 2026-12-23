@@ -5877,6 +5877,9 @@ static void PUNPCK(Recompiler& rec, Assembler& as, ZydisDecodedInstruction& inst
     SEW wide = (SEW)((u32)sew + 1);
     biscuit::Vec temp = rec.scratchVecM2();
     biscuit::Vec next = biscuit::Vec(temp.Index() + 1);
+    if (ymm) {
+        rec.setVectorState(sew, 2 * elems);
+    }
     biscuit::Vec src1 = rec.getVec(&operands[vex ? 1 : 0]);
     biscuit::Vec src2 = rec.getVec(&operands[vex ? 2 : 1]);
 

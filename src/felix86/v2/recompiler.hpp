@@ -823,6 +823,13 @@ struct Recompiler {
         return false;
     }
 
+    bool canUseVectorState(int size) {
+        if (!Extensions::Zicclsm && compile_state.block_state.sew != SEW::E8) {
+            return false;
+        }
+        return size == 256 ? isCurrentLength256() : isCurrentLength128();
+    }
+
     // Returns whether the compilation succeeded (fails if SMC happens during compilation)
     SequenceResult compileSequence(bool mode32, u64 rip, u64* protect_end);
 
