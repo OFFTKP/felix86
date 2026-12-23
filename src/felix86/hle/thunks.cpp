@@ -358,10 +358,6 @@ static Thunk thunk_metadata[] = {
 
 #undef X
 
-static void unknown_thunk(const char* name) {
-    ERROR("Unknown thunk with name: %s", name);
-}
-
 static void* generate_guest_pointer(const char* name, u64 host_ptr) {
     const Thunk* thunk = nullptr;
     std::string sname = name;
@@ -374,36 +370,7 @@ static void* generate_guest_pointer(const char* name, u64 host_ptr) {
 
     if (!thunk) {
         WARN("Couldn't find signature for %s", name);
-        u8* a_wasteful_page = (u8*)mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
-        ASSERT(a_wasteful_page != MAP_FAILED);
-        // 48 8d 3d 0f 00 00 00 ; lea rdi, [rip + 15], load pointer to string
-        // 0f 01 39 ; invlpg [rcx] ; see handlers.cpp -- invlpg (magic instruction that generates jump to host code)
-        // 00 00 00 00 00 00 00 00 ; pointer we jump to
-        // ... 00 ; signature const char* = v_q
-        // ... 00 ; name const char*
-        // c3 ; ret
-        a_wasteful_page[0] = 0x48;
-        a_wasteful_page[1] = 0x8d;
-        a_wasteful_page[2] = 0x3d;
-        a_wasteful_page[3] = 0x0f;
-        a_wasteful_page[4] = 0x00;
-        a_wasteful_page[5] = 0x00;
-        a_wasteful_page[6] = 0x00;
-        a_wasteful_page[7] = 0x0f;
-        a_wasteful_page[8] = 0x01;
-        a_wasteful_page[9] = 0x39;
-        u64 ptr = (u64)&unknown_thunk;
-        memcpy(a_wasteful_page + 10, &ptr, 8);
-        a_wasteful_page[18] = 'v';
-        a_wasteful_page[19] = '_';
-        a_wasteful_page[20] = 'q';
-        a_wasteful_page[21] = '\0';
-        size_t size = strlen(name);
-        memcpy(a_wasteful_page + 22, name, size);
-        a_wasteful_page[22 + size] = 0;
-        a_wasteful_page[22 + size + 1] = 0xc3;
-        a_wasteful_page[4095] = 0xf4; // hlt at the end of the page just in case
-        return a_wasteful_page;
+        return nullptr;
     }
 
     u8 buffer[4096];
