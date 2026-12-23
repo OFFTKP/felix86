@@ -1304,6 +1304,15 @@ static void prepare_guest_signal(int sig, siginfo_t* guest_info, ucontext_t* uct
 static void prepare_synchronous_signal(ThreadState* state, int sig, siginfo_t* info, void* ctx, u64 rip) {
     // Set the RIP register to actual instruction that faulted so that prepare_guest_signal picks it up for the context
     get_regs(ctx)[Allocations::RIP().Index()] = rip;
+
+    RegisteredSignal* handler = SignalHandlerTable::getRegisteredSignal(state->signal_table, sig);
+    const bool blocked = sigismember(&state->signal_mask, sig);
+    if (blocked || handler->func == (u64)SIG_IGN) {
+        handler->func = (u64)SIG_DFL;
+        if (blocked) {
+            sigdelset(&state->signal_mask, sig);
+        }
+    }
     prepare_guest_signal(sig, info, (ucontext_t*)ctx);
 }
 
@@ -1638,9 +1647,8 @@ static bool handle_wild_sigsegv(ThreadState* current_state, siginfo_t* info, uco
             return false;
         }
 
-        // Check if signal handler is SIG_DFL or SIG_IGN
         RegisteredSignal* handler = SignalHandlerTable::getRegisteredSignal(current_state->signal_table, SIGSEGV);
-        if (handler->func == (u64)SIG_DFL) {
+        if (handler->func == (u64)SIG_DFL || handler->func == (u64)SIG_IGN || sigismember(&current_state->signal_mask, SIGSEGV)) {
             // We need to die from a SIGSEGV, set the handler to default and unmask it
             WARN("SIGSEGV with default behavior, terminating...");
             ASSERT((i64)signal(SIGSEGV, SIG_DFL) > 0);
@@ -1650,9 +1658,6 @@ static bool handle_wild_sigsegv(ThreadState* current_state, siginfo_t* info, uco
             ASSERT(sigprocmask(SIG_UNBLOCK, &set, nullptr) == 0);
             raise(SIGSEGV);
             UNREACHABLE();
-        } else if (handler->func == (u64)SIG_IGN) {
-            // Uhh... warn and return true?
-            WARN("SIGSEGV with ignore behavior");
         }
         return true;
     }
