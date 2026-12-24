@@ -538,7 +538,11 @@ struct Recompiler {
     // Return a GPR and whether it needs to be inverted
     std::pair<biscuit::GPR, bool> getCondNoInvert(int cond);
 
+    bool canSkipTso() const;
+
     bool needsTsoFence() const;
+
+    bool needsTsoStoreFence() const;
 
     void readMemorySigned(biscuit::GPR dest, biscuit::GPR address, i64 offset, x86_size_e size);
 
