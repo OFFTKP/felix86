@@ -122,41 +122,6 @@ bool Config::initialize(bool ignore_envs) {
     g_config = load(config_path, ignore_envs);
     g_config.config_path = config_path;
 
-    const char* steam_appid = is_secure ? nullptr : guest_getenv("SteamAppId");
-    if (steam_appid && euid != 0) {
-        const std::string toml_file = std::string(steam_appid) + ".toml";
-        for (const std::filesystem::path& dir : {getSystemProfilesDir(), getProfilesDir()}) {
-            if (dir.empty()) {
-                continue;
-            }
-
-            const std::filesystem::path toml_path = dir / "steam" / toml_file;
-            std::error_code ec;
-            bool exists = std::filesystem::exists(toml_path, ec);
-            if (exists) {
-                bool loaded = Config::loadProfile(g_config, toml_path);
-                if (!loaded) {
-                    WARN("Failed to load SteamAppId profile at %s", toml_path.c_str());
-                }
-            }
-        }
-    }
-
-    if (!is_secure) {
-        // Scan these directories for user created files that contain configurations
-        // We install one of our own with the name `00-installation-profiles.toml` which
-        // contains some useful profiles for programs. Users can add their own as well.
-        // See https://felix86.com/docs/users/usage-guide#profiles for more info.
-        std::string program_name = getProgramName();
-        if (!program_name.empty()) {
-            for (const std::filesystem::path& dir : {getSystemProfilesDir(), getProfilesDir()}) {
-                if (!dir.empty()) {
-                    Config::loadExecutableProfiles(g_config, dir / "executables", program_name);
-                }
-            }
-        }
-    }
-
     const char* profile = is_secure ? nullptr : getenv("FELIX86_PROFILE");
     if (profile && euid != 0) {
         std::filesystem::path path;
@@ -188,6 +153,41 @@ bool Config::initialize(bool ignore_envs) {
                 WARN("Error while trying to access profile %s at %s", profile, path.c_str());
             } else {
                 WARN("Profile %s doesn't exist at %s", profile, path.c_str());
+            }
+        }
+    }
+
+    const char* steam_appid = is_secure ? nullptr : guest_getenv("SteamAppId");
+    if (steam_appid && euid != 0) {
+        const std::string toml_file = std::string(steam_appid) + ".toml";
+        for (const std::filesystem::path& dir : {getSystemProfilesDir(), getProfilesDir()}) {
+            if (dir.empty()) {
+                continue;
+            }
+
+            const std::filesystem::path toml_path = dir / "steam" / toml_file;
+            std::error_code ec;
+            bool exists = std::filesystem::exists(toml_path, ec);
+            if (exists) {
+                bool loaded = Config::loadProfile(g_config, toml_path);
+                if (!loaded) {
+                    WARN("Failed to load SteamAppId profile at %s", toml_path.c_str());
+                }
+            }
+        }
+    }
+
+    if (!is_secure) {
+        // Scan these directories for user created files that contain configurations
+        // We install one of our own with the name `00-installation-profiles.toml` which
+        // contains some useful profiles for programs. Users can add their own as well.
+        // See https://felix86.com/docs/users/usage-guide#profiles for more info.
+        std::string program_name = getProgramName();
+        if (!program_name.empty()) {
+            for (const std::filesystem::path& dir : {getSystemProfilesDir(), getProfilesDir()}) {
+                if (!dir.empty()) {
+                    Config::loadExecutableProfiles(g_config, dir / "executables", program_name);
+                }
             }
         }
     }
@@ -330,7 +330,7 @@ void Config::loadProfileTable(Config& config, const toml_datum_t& root, const st
     config.profile_path = source;
 
 #define X(group, type, name, default_value, env_name, description)                                                                                   \
-    {                                                                                                                                                \
+    if (config.src.name != ConfigSource::Env) { /* don't beat env vars */                                                                            \
         bool loaded = loadFromToml<type>(root, #group, #name, config.name);                                                                          \
         if (loaded)                                                                                                                                  \
             config.src.name = ConfigSource::Profile;                                                                                                 \

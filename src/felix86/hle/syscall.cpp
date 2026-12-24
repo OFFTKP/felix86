@@ -2,6 +2,7 @@
 #include <csignal>
 #include <memory>
 #include <new>
+#include <unordered_set>
 #include <errno.h>
 #include <fcntl.h>
 #include <fmt/format.h>
@@ -1844,15 +1845,7 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
         }
         argv.push_back(nullptr);
 
-        char** host_environ = environ;
-        while (*host_environ) {
-            std::string env = *host_environ;
-            if (env.find("__FELIX86") == std::string::npos) {
-                envp.push_back(*host_environ);
-            }
-            host_environ++;
-        }
-
+        std::unordered_set<std::string_view> guest_overrides;
         std::string guest_envs = "__FELIX86_GUEST_ENVS=";
         if (arg3) {
             u8* guest_envp = (u8*)arg3;
@@ -1872,6 +1865,8 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
                     // which can reject them from secure_getenv.
                     // So pass them along to the host for convenience (such as being able to set FELIX86 env vars
                     // in the Steam environment from the GUI)
+                    std::string_view env = (const char*)ptr;
+                    guest_overrides.insert(env.substr(0, env.find('=')));
                     envp.push_back((const char*)ptr);
                 } else {
                     // Transform to hex because environment variables may have commas
@@ -1887,6 +1882,15 @@ static Result felix86_syscall_common(felix86_frame* frame, int rv_syscall, u64 a
             envp.push_back(guest_envs.c_str());
         } else {
             WARN("envp null during execve...?");
+        }
+
+        char** host_environ = environ;
+        while (*host_environ) {
+            std::string_view env = *host_environ;
+            if (env.find("__FELIX86") == std::string_view::npos && !guest_overrides.contains(env.substr(0, env.find('=')))) {
+                envp.push_back(*host_environ);
+            }
+            host_environ++;
         }
 
         std::string flags;
