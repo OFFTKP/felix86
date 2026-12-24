@@ -2287,21 +2287,31 @@ void Recompiler::setVec(const ZydisDecodedOperand* operand, biscuit::Vec vec) {
         biscuit::GPR address = lea(operand, false);
 
         switch (operand->size) {
+        case 128:
         case 256: {
-            setVectorState(SEW::E8, 256 / 8);
-            as.VSE8(vec, address);
-            break;
-        }
-        case 128: {
-            if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E32 && compile_state.block_state.vlen == 4 &&
-                compile_state.block_state.grouping == LMUL::M1) {
-                as.VSE32(vec, address);
-            } else if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E64 && compile_state.block_state.vlen == 2 &&
-                       compile_state.block_state.grouping == LMUL::M1) {
-                as.VSE64(vec, address);
-            } else {
-                setVectorState(SEW::E8, 128 / 8);
+            if (!canUseVectorState(operand->size)) {
+                setVectorState(SEW::E8, operand->size / 8);
+            }
+            switch (compile_state.block_state.sew) {
+            case SEW::E8: {
                 as.VSE8(vec, address);
+                break;
+            }
+            case SEW::E16: {
+                as.VSE16(vec, address);
+                break;
+            }
+            case SEW::E32: {
+                as.VSE32(vec, address);
+                break;
+            }
+            case SEW::E64: {
+                as.VSE64(vec, address);
+                break;
+            }
+            default: {
+                UNREACHABLE();
+            }
             }
             break;
         }
@@ -4170,29 +4180,31 @@ void Recompiler::readMemory(biscuit::Vec vec, biscuit::GPR address, int size) {
         }
         break;
     }
-    case 128: {
-        if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E64 && compile_state.block_state.vlen == 2 &&
-            compile_state.block_state.grouping == LMUL::M1) {
-            as.VLE64(vec, address);
-        } else if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E32 && compile_state.block_state.vlen == 4 &&
-                   compile_state.block_state.grouping == LMUL::M1) {
-            as.VLE32(vec, address);
-        } else {
-            setVectorState(SEW::E8, 16);
-            as.VLE8(vec, address);
-        }
-        break;
-    }
+    case 128:
     case 256: {
-        if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E64 && compile_state.block_state.vlen == 4 &&
-            compile_state.block_state.grouping == LMUL::M1) {
-            as.VLE64(vec, address);
-        } else if (Extensions::Zicclsm && compile_state.block_state.sew == SEW::E32 && compile_state.block_state.vlen == 8 &&
-                   compile_state.block_state.grouping == LMUL::M1) {
-            as.VLE32(vec, address);
-        } else {
-            setVectorState(SEW::E8, 32);
+        if (!canUseVectorState(size)) {
+            setVectorState(SEW::E8, size / 8);
+        }
+        switch (compile_state.block_state.sew) {
+        case SEW::E8: {
             as.VLE8(vec, address);
+            break;
+        }
+        case SEW::E16: {
+            as.VLE16(vec, address);
+            break;
+        }
+        case SEW::E32: {
+            as.VLE32(vec, address);
+            break;
+        }
+        case SEW::E64: {
+            as.VLE64(vec, address);
+            break;
+        }
+        default: {
+            UNREACHABLE();
+        }
         }
         break;
     }
