@@ -72,7 +72,7 @@ X(Performance, bool, return_address_hint, true, FELIX86_RETURN_ADDRESS_HINT, "Us
 X(Performance, bool, unsafe_flags, false, FELIX86_UNSAFE_FLAGS, "Assume flags are thrashed on every call/ret to avoid some calculations")
 X(Performance, bool, unsafe_math, false, FELIX86_UNSAFE_MATH, "Don't accurately calculate some instructions around NaNs or invalid operations, speeding up some instructions")
 X(Performance, bool, always_tso, false, FELIX86_ALWAYS_TSO, "Use fences to emulate TSO on every memory read/write -- Will cause slowdown but may fix some games")
-X(Performance, bool, only_store_tso, false, FELIX86_ONLY_STORE_TSO, "Use fences to emulate TSO on every memroy write -- Faster than always_tso but may break some games that always_tso would fix")
+X(Performance, bool, only_store_tso, false, FELIX86_ONLY_STORE_TSO, "Use fences to emulate TSO on every memory write -- Faster than always_tso but may break some games that always_tso would fix")
 X(Performance, bool, volatile_metadata, false, FELIX86_VOLATILE_METADATA, "Use fences to emulate TSO on memory read/write based on volatile metadata for Windows programs. If no metadata was found, defaults to always_tso=true")
 X(Performance, bool, no_tso_stack, true, FELIX86_NO_TSO_STACK, "Don't emulate TSO on stack accesses")
 X(Performance, bool, protect_pages, true, FELIX86_PROTECT_PAGES, "Protect pages to catch self-modifying code, disabling may perform better in some games but break others")
