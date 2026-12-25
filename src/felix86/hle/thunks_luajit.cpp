@@ -16,6 +16,11 @@ typedef const char* (*lua_Reader)(lua_State* L, void* ud, size_t* sz);
 
 typedef int (*lua_Writer)(lua_State* L, const void* p, size_t sz, void* ud);
 
+struct luaL_Reg {
+    const char* name;
+    lua_CFunction func;
+};
+
 static std::unordered_map<u64, u64> x86_to_riscv_pointers{};
 static std::unordered_map<u64, u64> riscv_to_x86_pointers{};
 
@@ -153,6 +158,48 @@ void felix86_thunk_lua_pushcclosure(lua_State* L, lua_CFunction fn, int n) {
     }
 }
 
+void felix86_thunk_luaL_setfuncs(lua_State* L, const luaL_Reg* l, int nup) {
+    static auto luaL_checkstack = (void (*)(lua_State* L, int sz, const char* msg))dlsym(libluajit, "luaL_checkstack");
+    static auto lua_pushvalue = (void (*)(lua_State* L, int idx))dlsym(libluajit, "lua_pushvalue");
+    static auto lua_setfield = (void (*)(lua_State* L, int idx, const char* k))dlsym(libluajit, "lua_setfield");
+    static auto lua_settop = (void (*)(lua_State* L, int idx))dlsym(libluajit, "lua_settop");
+
+    luaL_checkstack(L, nup, "too many upvalues");
+    for (; l->name; l++) {
+        for (int i = 0; i < nup; i++) {
+            lua_pushvalue(L, -nup);
+        }
+        felix86_thunk_lua_pushcclosure(L, l->func, nup);
+        lua_setfield(L, -(nup + 2), l->name);
+    }
+    lua_settop(L, -nup - 1);
+}
+
+void felix86_thunk_luaL_openlib(lua_State* L, const char* libname, const luaL_Reg* l, int nup) {
+    static auto luaL_pushmodule = (void (*)(lua_State* L, const char* modname, int sizehint))dlsym(libluajit, "luaL_pushmodule");
+    static auto lua_insert = (void (*)(lua_State* L, int idx))dlsym(libluajit, "lua_insert");
+    static auto lua_settop = (void (*)(lua_State* L, int idx))dlsym(libluajit, "lua_settop");
+
+    if (libname) {
+        int size = 0;
+        for (const luaL_Reg* reg = l; reg && reg->name; reg++) {
+            size++;
+        }
+        luaL_pushmodule(L, libname, size);
+        lua_insert(L, -(nup + 1));
+    }
+
+    if (l) {
+        felix86_thunk_luaL_setfuncs(L, l, nup);
+    } else {
+        lua_settop(L, -nup - 1);
+    }
+}
+
+void felix86_thunk_luaL_register(lua_State* L, const char* libname, const luaL_Reg* l) {
+    felix86_thunk_luaL_openlib(L, libname, l, 0);
+}
+
 lua_State* felix86_thunk_lua_newstate(lua_Alloc f, void* ud) {
     if (f) {
         void* host_callable = cached_or_trampoline("q_qqqq", (void*)f);
@@ -177,7 +224,7 @@ void felix86_thunk_lua_setallocf(lua_State* L, lua_Alloc f, void* ud) {
     if (f) {
         void* host_callable = cached_or_trampoline("q_qqqq", (void*)f);
         register_mapping((u64)f, (u64)host_callable);
-        host_lua_setallocf(L, f, ud);
+        host_lua_setallocf(L, (lua_Alloc)host_callable, ud);
     } else {
         host_lua_setallocf(L, nullptr, ud);
     }
@@ -222,6 +269,12 @@ void* get_custom_luajit_thunk(const std::string& name) {
         return (void*)felix86_thunk_lua_tocfunction;
     } else if (name == "lua_pushcclosure") {
         return (void*)felix86_thunk_lua_pushcclosure;
+    } else if (name == "luaL_setfuncs") {
+        return (void*)felix86_thunk_luaL_setfuncs;
+    } else if (name == "luaL_openlib") {
+        return (void*)felix86_thunk_luaL_openlib;
+    } else if (name == "luaL_register") {
+        return (void*)felix86_thunk_luaL_register;
     } else if (name == "lua_newstate") {
         return (void*)felix86_thunk_lua_newstate;
     } else if (name == "lua_getallocf") {

@@ -1183,7 +1183,7 @@ void Thunks::initialize() {
         libluajit = dlopen(luajit_name, RTLD_NOW | RTLD_LOCAL);
         if (!libluajit) {
             // Also try libluajit.so just in case
-            libluajit = dlopen("lubluajit.so", RTLD_NOW | RTLD_LOCAL);
+            libluajit = dlopen("libluajit.so", RTLD_NOW | RTLD_LOCAL);
         }
 
         if (!libluajit) {

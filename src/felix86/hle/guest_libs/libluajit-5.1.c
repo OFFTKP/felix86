@@ -6,7 +6,9 @@
 
 struct lua_State;
 
-const char* lua_pushstring(struct lua_State* L, const char* str);
+void lua_pushstring(struct lua_State* L, const char* str);
+
+const char* lua_tolstring(struct lua_State* L, int idx, size_t* len);
 
 void luaL_where(struct lua_State* L, int level);
 
@@ -30,7 +32,8 @@ const char* lua_pushfstring(struct lua_State* L, const char* fmt, ...) {
     if (new_size >= size) {
         printf("Buffer not big enough during lua_pushfstring?\n");
     }
-    return lua_pushstring(L, buffer);
+    lua_pushstring(L, buffer);
+    return lua_tolstring(L, -1, NULL);
 }
 
 int luaL_error(struct lua_State* L, const char* fmt, ...) {
