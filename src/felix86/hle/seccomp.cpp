@@ -528,6 +528,7 @@ bool Seccomp::setFilter(u32 flags, void* args, u64 rip) {
     ASSERT(size % 4 == 0);
     g_filter_index += size;
     WARN("Seccomp filter installed");
+    Recompiler::invalidateRangeGlobal(0, UINT64_MAX & ~0xFFFull, "seccomp filter installed");
     return true;
 }
 
