@@ -593,7 +593,6 @@ struct Recompiler {
     static void invalidateAt(ThreadState* state, u8* linked_block, u8* invalid_block);
 
     static void* compileNext(ThreadState* state) {
-        FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedJITTime);
         u64 next_block = state->recompiler->getCompiledBlock(state, state->GetRip());
         ASSERT_MSG(next_block != 0, "getCompiledBlock returned null?");
         return (void*)next_block;
@@ -619,7 +618,13 @@ struct Recompiler {
 
         bool mode32 = state->ctx.Mode32();
         TaggedAddress address = TaggedAddress::make(rip, mode32);
-        BlockMetadata* published = code_cache->getPublishedBlock(address);
+        FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedCacheMissCount, 1);
+        BlockMetadata* published = nullptr;
+        {
+            FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedCacheReadLockTime);
+            published = code_cache->getPublishedBlock(address);
+        }
+
         if (published) {
             u64 host_address = (u64)code_cache->getBlockCode(published);
             AddressCacheEntry& entry = state->getAddressCacheEntry(rip);

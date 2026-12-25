@@ -396,7 +396,9 @@ static long ForkMe(CloneArgs& host_clone_args) {
         result = 0;
         // Destroy all states except the current state
         ASSERT(std::erase(g_process_globals.states, state) == 1);
+        state->thread_stats = nullptr;
         g_process_globals.initialize(); // New memory space, reinitialize the process globals
+        state->thread_stats = g_process_globals.shm_manager.addThread(gettid());
         g_process_globals.states.push_back(state);
 
         if (host_clone_args.new_rsp) {
@@ -487,7 +489,9 @@ static long VForkMe(CloneArgs& args) {
         int pid = getpid();
         SIGLOG("%d vforked to %d", parent_pid, pid);
         ThreadState* state = ThreadState::Get();
+        state->thread_stats = nullptr;
         g_process_globals.initialize();
+        state->thread_stats = g_process_globals.shm_manager.addThread(gettid());
         g_process_globals.states.push_back(state);
         g_process_globals.vfork_rootfs = shared_rootfs;
         state->ptrace_data.constants.parent_tid = parent_tid;
