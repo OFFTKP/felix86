@@ -1,6 +1,9 @@
 #include <cstdio>
 #include <cstdlib>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include "felix86/common/exit.hpp"
+#include "felix86/common/log.hpp"
 #include "felix86/common/print.hpp"
 #include "felix86/common/state.hpp"
 #include "felix86/common/utility.hpp"
@@ -26,5 +29,6 @@ void felix86_exit(int code) {
     if (g_config.abort_error) {
         felix86_coredump();
     }
-    exit(code);
+    syscall(SYS_exit_group, code);
+    UNREACHABLE();
 }
