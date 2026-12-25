@@ -555,6 +555,7 @@ void Recompiler::exitIfPendingCacheClear() {
 }
 
 u64 Recompiler::compile(ThreadState* state, u64 rip) {
+    FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedJITTime);
     FELIX86_PROFILE_INSTANT_INCREMENT(state->thread_stats, AccumulatedJITCount, 1);
     if (g_config.guest_memory_tracking_enabled) {
         // If memory region isn't mapped or doesn't have the correct protections
@@ -650,7 +651,10 @@ u64 Recompiler::compile(ThreadState* state, u64 rip) {
     const u64 host_address_end = block_host_address + info.size;
     code_cache->addHostPcLookup(host_address_end - 1, published);
 
-    code_cache->setPublishedBlock(address, published);
+    {
+        FELIX86_PROFILE_ACCUMULATION(state->thread_stats, AccumulatedCacheWriteLockTime);
+        code_cache->setPublishedBlock(address, published);
+    }
 
     AddressCacheEntry& entry = state->getAddressCacheEntry(start_rip);
     entry.host = block_host_address;

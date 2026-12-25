@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -7,13 +8,33 @@
 #include "felix86/common/log.hpp"
 #include "felix86/common/shm_stats.hpp"
 
+static bool mangohud_wants_stats() {
+    const char* env = secure_getenv("MANGOHUD_CONFIG");
+    return env && strstr(env, "fex_stats");
+}
+
 bool felix86_shm_stats_enabled() {
-    return g_config.stats_enabled;
+    return g_config.stats_enabled || mangohud_wants_stats();
 }
 
 void SHMManager::initialize() {
+    if (base) {
+        munmap(base, FELIX86_MAX_SHM_SIZE);
+    }
+
+    thread_count = 0;
+    current_size = 0;
+    base = nullptr;
+    stat_base = nullptr;
+    stat_tail = nullptr;
+    stat_header = nullptr;
+    name = "fex-" + std::to_string(getpid()) + "-stats";
+
+    if (g_emit_stats || g_execve_process) {
+        shm_unlink(name.c_str());
+    }
+
     if (g_emit_stats) {
-        name = "fex-" + std::to_string(getpid()) + "-stats";
         int fd = shm_open(name.c_str(), O_CREAT | O_TRUNC | O_RDWR, S_IRWXU | S_IRWXG | S_IRWXO);
         if (fd == -1) {
             WARN("Failed to open shm, disabling stats");
@@ -84,6 +105,7 @@ FEXCore::SHMStats::ThreadStats* SHMManager::findSlot(u32 tid, u64 scan_size) {
             stat_tail->Next = offset;
         }
         stat_tail = slot;
+        thread_count.fetch_add(1);
         return slot;
     } else {
         WARN("Slot not found");
@@ -97,8 +119,6 @@ FEXCore::SHMStats::ThreadStats* SHMManager::addThread(u32 tid) {
     }
 
     auto guard = lock.lock();
-    thread_count.fetch_add(1);
-
     u64 scan_size = current_size;
     FEXCore::SHMStats::ThreadStats* slot = findSlot(tid, scan_size);
     if (slot) {
@@ -143,12 +163,11 @@ FEXCore::SHMStats::ThreadStats* SHMManager::addThread(u32 tid) {
 }
 
 void SHMManager::removeThread(FEXCore::SHMStats::ThreadStats* slot) {
-    if (!g_emit_stats) {
+    if (!g_emit_stats || !slot) {
         return;
     }
 
     auto guard = lock.lock();
-    slot->TID = 0;
     const u64 offset = (u64)slot - (u64)base;
     const u64 next = slot->Next;
     if (stat_header->Head == offset) {
@@ -157,9 +176,9 @@ void SHMManager::removeThread(FEXCore::SHMStats::ThreadStats* slot) {
             stat_tail = nullptr;
         }
     } else {
-        u64 slot_count = totalSlots(current_size);
-        for (u64 i = 0; i < slot_count; i++) {
-            auto current = &stat_base[i];
+        u64 current_offset = stat_header->Head;
+        while (current_offset != 0) {
+            auto current = (FEXCore::SHMStats::ThreadStats*)((u64)base + current_offset);
             if (current->Next == offset) {
                 current->Next = next;
                 if (stat_tail == slot) {
@@ -167,8 +186,12 @@ void SHMManager::removeThread(FEXCore::SHMStats::ThreadStats* slot) {
                 }
                 break;
             }
+            current_offset = current->Next;
         }
     }
+
+    slot->Next = 0;
+    slot->TID = 0;
 
     if (--thread_count == 0) {
         this->unlink();
