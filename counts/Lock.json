@@ -52,10 +52,20 @@
         "disassembly": "lock add [rdi], ax"
     },
     "f00107": {
-        "instruction_count": 3,
+        "instruction_count": 13,
         "expected_asm": [
             "ADDI            t1, rdi, 0x0(0)",
+            "ANDI            t3, t1, 0x3(3)",
+            "BNE             zero, t3, 0xc(12)",
             "AMOADD.W        t2, t1, rax, aq, rl",
+            "JAL             zero, 0x20(32)",
+            "ANDI            t3, t1, 0xfffffff8(-8)",
+            "LR.D            t4, t3, aq, rl",
+            "LWU             t2, t1, 0x0(0)",
+            "ADDW            ra, t2, rax",
+            "SC.D            t4, t3, t4, aq, rl",
+            "BNE             zero, t4, 0xfffffff0(-16)",
+            "SW              ra, t1, 0x0(0)",
             "ADD.UW          t2, t2, zero"
         ],
         "disassembly": "lock add [rdi], eax"
@@ -153,9 +163,19 @@
         "disassembly": "lock or [rdi], ax"
     },
     "f00907": {
-        "instruction_count": 1,
+        "instruction_count": 11,
         "expected_asm": [
-            "AMOOR.W         ra, rdi, rax, aq, rl"
+            "ANDI            t2, rdi, 0x3(3)",
+            "BNE             zero, t2, 0xc(12)",
+            "AMOOR.W         ra, rdi, rax, aq, rl",
+            "JAL             zero, 0x20(32)",
+            "ANDI            t2, rdi, 0xfffffff8(-8)",
+            "LR.D            t3, t2, aq, rl",
+            "LWU             ra, rdi, 0x0(0)",
+            "OR              t1, ra, rax",
+            "SC.D            t3, t2, t3, aq, rl",
+            "BNE             zero, t3, 0xfffffff0(-16)",
+            "SW              t1, rdi, 0x0(0)"
         ],
         "disassembly": "lock or [rdi], eax"
     },
@@ -278,9 +298,19 @@
         "disassembly": "lock xor [rdi], ax"
     },
     "f03107": {
-        "instruction_count": 1,
+        "instruction_count": 11,
         "expected_asm": [
-            "AMOXOR.W        ra, rdi, rax, aq, rl"
+            "ANDI            t2, rdi, 0x3(3)",
+            "BNE             zero, t2, 0xc(12)",
+            "AMOXOR.W        ra, rdi, rax, aq, rl",
+            "JAL             zero, 0x20(32)",
+            "ANDI            t2, rdi, 0xfffffff8(-8)",
+            "LR.D            t3, t2, aq, rl",
+            "LWU             ra, rdi, 0x0(0)",
+            "XOR             t1, ra, rax",
+            "SC.D            t3, t2, t3, aq, rl",
+            "BNE             zero, t3, 0xfffffff0(-16)",
+            "SW              t1, rdi, 0x0(0)"
         ],
         "disassembly": "lock xor [rdi], eax"
     },

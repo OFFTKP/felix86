@@ -1690,7 +1690,25 @@ FAST_HANDLE(ADD) {
             break;
         }
         case 32: {
+            biscuit::Label unaligned, loop, end;
+            biscuit::GPR masked_address = rec.scratch();
+            biscuit::GPR temp = rec.scratch();
+            as.ANDI(masked_address, address, 0b11);
+            as.BNEZ(masked_address, &unaligned);
             as.AMOADD_W(Ordering::AQRL, dst, src, address);
+            as.J(&end);
+            as.Bind(&unaligned);
+            as.ANDI(masked_address, address, -8);
+            as.Bind(&loop);
+            as.LR_D(Ordering::AQRL, temp, masked_address);
+            as.LWU(dst, 0, address);
+            as.ADDW(result, dst, src);
+            as.SC_D(Ordering::AQRL, temp, temp, masked_address);
+            as.BNEZ(temp, &loop);
+            as.SW(result, 0, address);
+            as.Bind(&end);
+            rec.popScratch();
+            rec.popScratch();
             rec.zext(dst, dst, X86_SIZE_DWORD); // AMOADD_W sign extends
             rec.setLockHandled();
             break;
@@ -2393,7 +2411,25 @@ static void OrXor_mem(Recompiler& rec, Assembler& as, u64 rip, ZydisDecodedInstr
             break;
         }
         case 32: {
+            biscuit::Label unaligned, loop, end;
+            biscuit::GPR masked_address = rec.scratch();
+            biscuit::GPR temp = rec.scratch();
+            as.ANDI(masked_address, address, 0b11);
+            as.BNEZ(masked_address, &unaligned);
             amo_w(dst, src, address);
+            as.J(&end);
+            as.Bind(&unaligned);
+            as.ANDI(masked_address, address, -8);
+            as.Bind(&loop);
+            as.LR_D(Ordering::AQRL, temp, masked_address);
+            as.LWU(dst, 0, address);
+            op(result, dst, src);
+            as.SC_D(Ordering::AQRL, temp, temp, masked_address);
+            as.BNEZ(temp, &loop);
+            as.SW(result, 0, address);
+            as.Bind(&end);
+            rec.popScratch();
+            rec.popScratch();
             // TODO: probably remove this and other zexts in OR, as dst value doesn't matter in flag calculation and result gets sign extended
             rec.setLockHandled();
             break;
