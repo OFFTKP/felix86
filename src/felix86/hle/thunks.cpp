@@ -187,6 +187,17 @@ static int host_XFlush(void* display) {
     return xflush_ptr(display);
 }
 
+static int host_XSync(void* display, int discard) {
+    if (display == nullptr) {
+        WARN("XSync(nil) called?");
+        return 0;
+    }
+
+    static int (*xsync_ptr)(void*, int) = (decltype(xsync_ptr))dlsym(libX11, "XSync");
+    ASSERT(xsync_ptr);
+    return xsync_ptr(display, discard);
+}
+
 static void* host_XGetVisualInfo(void* display, long vinfo_mask, XVisualInfo64* vinfo_template, int* nitems_return) {
     static XGetVisualInfoType xvisualinfo_ptr = (XGetVisualInfoType)dlsym(libX11, "XGetVisualInfo");
     ASSERT(xvisualinfo_ptr);
@@ -802,7 +813,9 @@ static u64 felix86_thunk_glXCreateWindow(void* dpy, void* config, u64 win, const
 static void felix86_thunk_glXDestroyWindow(void* dpy, u64 window) {
     PRINTME;
     static auto host_glXDestroyWindow = (decltype(&felix86_thunk_glXDestroyWindow))dlsym(libGLX, "glXDestroyWindow");
-    return host_glXDestroyWindow(guestToHostDisplay(dpy), window);
+    void* host_dpy = guestToHostDisplay(dpy);
+    host_glXDestroyWindow(host_dpy, window);
+    host_XSync(host_dpy, 0);
 }
 
 static u64 felix86_thunk_glXCreatePixmap(void* dpy, void* config, u64 pixmap, const int* attribList) {
