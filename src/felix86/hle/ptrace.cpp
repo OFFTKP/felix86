@@ -1,3 +1,4 @@
+#include <unordered_set>
 #include <dirent.h>
 #include <linux/audit.h>
 #include <sys/mman.h>
@@ -475,18 +476,18 @@ static int set_regs(bool tracer_mode32, RemoteState& remote_state, void* data) {
 }
 
 namespace Ptrace {
-int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
-    HOSTPTRACELOG("%d is waiting on %d", gettid(), pid);
+int wait4(pid_t wait_pid, int* status, int flags, struct rusage* ru) {
+    HOSTPTRACELOG("%d is waiting on %d", gettid(), wait_pid);
     int host_status;
     int result;
-    bool first_synchronous = false;
+    std::unordered_set<pid_t> synchronous_pids;
     while (true) {
-        result = interruptible_syscall(SYS_wait4, pid, (u64)&host_status, flags, (u64)ru);
+        result = interruptible_syscall(SYS_wait4, wait_pid, (u64)&host_status, flags, (u64)ru);
         if (result == -1) {
             // If something like -EINTR is returned, the syscall will be restarted guest side, if necessary, so we don't restart it here
             break; // NOTE: felix86_syscall will get the actual value through errno
         } else if (result > 0) {
-            pid = result;
+            const pid_t pid = result;
             if (WIFEXITED(host_status)) {
                 HOSTPTRACELOG("%d exited", pid);
                 break;
@@ -587,7 +588,7 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
                 if (is_signal_delivery_stop) {
                     HOSTPTRACELOG("Tracee %d in host signal-delivery-stop from signal %d", pid, sig);
                     if (sig == FELIX86_PTRACE_SIGNAL && tracee_siginfo.si_code == FELIX86_PTRACE_CODE_INSTOP) {
-                        first_synchronous = false;
+                        synchronous_pids.erase(pid);
                         ASSERT(remote_state->ptrace_data.stop_info.stopped);
                         GUESTPTRACELOG("%d has been observed entering stop of type %s", pid,
                                        stop_to_string(remote_state->ptrace_data.stop_info.type));
@@ -620,7 +621,7 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
                         bool is_sigign_or_sigdfl = handler == (u64)SIG_IGN || handler == (u64)SIG_DFL;
                         bool is_synchronous = tracee_siginfo.si_code > 0 && (sig == SIGSEGV || sig == SIGBUS || sig == SIGILL || sig == SIGTRAP);
                         if (!is_synchronous) {
-                            first_synchronous = false;
+                            synchronous_pids.erase(pid);
                         }
                         if (is_sigign_or_sigdfl) {
                             if (!is_synchronous) {
@@ -651,13 +652,11 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
                                 // If the signal is synchronous and guest signal handler is null, it may be a safepoint
                                 // or other emulator sided signal. If not, we need to break of the wait loop
                                 // and let the tracer observe the signal, because we can't defer synchronous signals
-                                if (first_synchronous) {
+                                if (!synchronous_pids.insert(pid).second) {
                                     HOSTPTRACELOG("Observed the same synchronous signal twice, passing through to host");
                                     break;
-                                } else {
-                                    // Passthrough the signal, and if it's not handled it will trigger again and we will break out
-                                    first_synchronous = true;
                                 }
+                                // Passthrough the signal, and if it's not handled it will trigger again and we will break out
                             }
                         } else {
                             // The signal will naturally be deferred, if necessary, on the guest side
@@ -667,7 +666,7 @@ int wait4(pid_t pid, int* status, int flags, struct rusage* ru) {
                     }
                 } else if (is_group_stop) {
                     HOSTPTRACELOG("Tracee %d in host group-stop from signal %d", pid, sig);
-                    first_synchronous = false;
+                    synchronous_pids.erase(pid);
                     UNIMPLEMENTED();
                 } else {
                     UNREACHABLE();
