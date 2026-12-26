@@ -740,10 +740,9 @@ i64 sys_ptrace(felix86_ptrace_request op, pid_t pid, void* addr, void* data) {
             WARN_ONCE("Tracer %d is %s but tracee %d is %s", gettid(), tracer_mode32 ? "32-bit" : "64-bit", pid,
                       remote_state->ptrace_data.stop_info.mode32 ? "32-bit" : "64-bit");
         }
-        remote_state->ptrace_data.injected.needs_flush |= op != felix86_ptrace_request::felix86_PTRACE_PEEKUSER &&
-                                                          op != felix86_ptrace_request::felix86_PTRACE_POKEUSER &&
-                                                          op != felix86_ptrace_request::felix86_PTRACE_CONT &&
-                                                          op != felix86_ptrace_request::felix86_PTRACE_DETACH;
+        remote_state->ptrace_data.injected.needs_flush |=
+            op != felix86_ptrace_request::felix86_PTRACE_PEEKUSER && op != felix86_ptrace_request::felix86_PTRACE_POKEUSER &&
+            op != felix86_ptrace_request::felix86_PTRACE_CONT && op != felix86_ptrace_request::felix86_PTRACE_DETACH;
         break;
     }
     }
@@ -798,7 +797,14 @@ i64 sys_ptrace(felix86_ptrace_request op, pid_t pid, void* addr, void* data) {
                 continue;
             } else {
                 remote_state = get_remote_state(pid);
-                ASSERT(remote_state);
+                if (!remote_state || remote_state->ptrace_data.constants.my_tid != pid) {
+                    // When thunking is enabled, tracers may try to attach to host threads
+                    // so this if may fail. Let's not crash here and pretend it doesn't exist
+                    WARN("Tried to attach to host thread %d", pid);
+                    remote_state.release();
+                    ASSERT(__ptrace(PTRACE_DETACH, pid, 0, 0) == 0);
+                    return -ESRCH;
+                }
                 ASSERT(remote_state->ptrace_data.constants.tracer_pid == 0);
                 remote_state->ptrace_data.constants.tracer_pid = gettid();
                 // Re-raise the SIGSTOP so the guest can observe it and continue
